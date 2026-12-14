@@ -1,0 +1,60 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Base Pastel Glassmorphism Surfaces (Light Reference 2) -->
+    <LinearGradientBrush x:Key="ShellBgBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#EEF4EAFF" Offset="0.0" />
+        <GradientStop Color="#EEFCEEF8" Offset="0.48" />
+        <GradientStop Color="#EEE7EDFF" Offset="1.0" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="ShellBorderBrush" Color="#D8FFFFFF" />
+    <SolidColorBrush x:Key="CardBgBrush" Color="#84FFFFFF" />
+    <SolidColorBrush x:Key="CardHoverBrush" Color="#BFFFFFFF" />
+    <SolidColorBrush x:Key="ActiveCardBgBrush" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="BorderSoftBrush" Color="#1F6E6891" />
+    <SolidColorBrush x:Key="DockBgBrush" Color="#D9FFFFFF" />
+
+    <!-- Ambient Gradient Spheres -->
+    <RadialGradientBrush x:Key="OrbPrimaryBrush" GradientOrigin="0.3,0.3" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+        <GradientStop Color="#D8FFFFFF" Offset="0.0" />
+        <GradientStop Color="#8AB794FF" Offset="0.62" />
+        <GradientStop Color="#007C5CFA" Offset="1.0" />
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="OrbSecondaryBrush" GradientOrigin="0.3,0.3" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+        <GradientStop Color="#CCFFFFFF" Offset="0.0" />
+        <GradientStop Color="#7AF9A8D4" Offset="0.6" />
+        <GradientStop Color="#00EC4899" Offset="1.0" />
+    </RadialGradientBrush>
+
+    <!-- Typography -->
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#231E41" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#6E6891" />
+    <SolidColorBrush x:Key="TextSubtleBrush" Color="#9690B3" />
+
+    <!-- Brand Accents -->
+    <SolidColorBrush x:Key="AccentBrush" Color="#7C5CFA" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#227C5CFA" />
+    <SolidColorBrush x:Key="DarkBadgeBgBrush" Color="#2D254C" />
+    <SolidColorBrush x:Key="DarkBadgeFgBrush" Color="#FFFFFF" />
+    <LinearGradientBrush x:Key="PurpleGradBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#C09EFF" Offset="0.0" />
+        <GradientStop Color="#7C5CFA" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Urgent Marker Highlighter (Reference 1) -->
+    <SolidColorBrush x:Key="HighlightBgBrush" Color="#DDFEF08A" />
+    <SolidColorBrush x:Key="HighlightTextBrush" Color="#3B2F0B" />
+
+    <!-- Pastel Sticker Colors -->
+    <SolidColorBrush x:Key="StickerMintBg" Color="#D9F3DC" />
+    <SolidColorBrush x:Key="StickerMintFg" Color="#1D4D2B" />
+    <SolidColorBrush x:Key="StickerButterBg" Color="#FEF0B3" />
+    <SolidColorBrush x:Key="StickerButterFg" Color="#5B4308" />
+    <SolidColorBrush x:Key="StickerSkyBg" Color="#D7ECFF" />
+    <SolidColorBrush x:Key="StickerSkyFg" Color="#164470" />
+    <SolidColorBrush x:Key="StickerOrchidBg" Color="#F6D8FF" />
+    <SolidColorBrush x:Key="StickerOrchidFg" Color="#5E1D6E" />
+    <SolidColorBrush x:Key="StickerCoralBg" Color="#FFD9CC" />
+    <SolidColorBrush x:Key="StickerCoralFg" Color="#6B2919" />
+    <SolidColorBrush x:Key="StickerLavenderBg" Color="#E2DBFF" />
+    <SolidColorBrush x:Key="StickerLavenderFg" Color="#3B2878" />
+</ResourceDictionary>

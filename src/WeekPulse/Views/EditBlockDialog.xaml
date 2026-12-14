@@ -1,0 +1,122 @@
+<Window x:Class="WeekPulse.Views.EditBlockDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:WeekPulse.Views"
+        Title="Настроить блок и время"
+        Width="470"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize">
+    <Border Background="{DynamicResource ShellBgBrush}"
+            BorderBrush="{DynamicResource ShellBorderBrush}"
+            BorderThickness="1.5"
+            CornerRadius="24"
+            Padding="20">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="28" ShadowDepth="8" Opacity="0.22" Color="#4C1D95" />
+        </Border.Effect>
+        <StackPanel>
+            <!-- Header -->
+            <Grid Margin="0,0,0,12" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Настроить блок и время"
+                               FontSize="14.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock x:Name="TxtDialogSub"
+                               Text="Задача на неделе"
+                               FontSize="11"
+                               Foreground="{DynamicResource TextMutedBrush}" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="✕" Width="30" Height="30" Style="{StaticResource FlatPillButton}" Padding="0" Click="Cancel_Click" />
+            </Grid>
+
+            <!-- Title -->
+            <TextBlock Text="Название" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4" />
+            <TextBox x:Name="TxtTitle" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
+
+            <!-- Date Picker Panel (for SlotTask or Exact-Date Class) -->
+            <StackPanel x:Name="PanelExactDate" Margin="0,0,0,10">
+                <DockPanel Margin="0,0,0,6">
+                    <TextBlock Text="День и дата" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="‹" Width="26" Height="26" Padding="0" Style="{StaticResource FlatPillButton}" ToolTip="Предыдущий день" Click="PrevDay_Click" />
+                        <DatePicker x:Name="DpDate" Margin="4,0" VerticalAlignment="Center" SelectedDateChanged="DpDate_SelectedDateChanged" />
+                        <Button Content="›" Width="26" Height="26" Padding="0" Style="{StaticResource FlatPillButton}" ToolTip="Следующий день" Click="NextDay_Click" />
+                    </StackPanel>
+                </DockPanel>
+                <UniformGrid x:Name="DayPillsGrid" Columns="7" Margin="0,2,0,0" />
+            </StackPanel>
+
+            <!-- Recurring Weekday & Parity Panel -->
+            <StackPanel x:Name="PanelRecurringDay" Visibility="Collapsed" Margin="0,0,0,10">
+                <TextBlock Text="День недели" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,5" />
+                <UniformGrid x:Name="RecurringDayPillsGrid" Columns="7" Margin="0,0,0,8" />
+
+                <TextBlock Text="Повтор / Чётность" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,5" />
+                <UniformGrid x:Name="RecurringParityPillsGrid" Columns="3" />
+            </StackPanel>
+
+            <!-- Time Range Control (:00/:30 default + exact toggle) -->
+            <local:MinuteTimeRangeControl x:Name="TimeRangePicker" Margin="0,0,0,10" />
+
+            <!-- SlotTask Extra -->
+            <DockPanel x:Name="PanelSlotExtra" Margin="0,0,0,14">
+                <CheckBox x:Name="ChkUrgent" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}">
+                    <Border Background="{DynamicResource HighlightBgBrush}" CornerRadius="6" Padding="6,2">
+                        <TextBlock Text="Выделить жёлтым маркером" FontSize="12" Foreground="{DynamicResource HighlightTextBrush}" />
+                    </Border>
+                </CheckBox>
+                <StackPanel x:Name="SlotSwatchesPanel" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            </DockPanel>
+
+            <!-- Class Extra -->
+            <StackPanel x:Name="PanelClassExtra" Visibility="Collapsed" Margin="0,0,0,14">
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="Аудитория / место" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,3" />
+                        <TextBox x:Name="TxtRoom" Style="{StaticResource GlassInputBox}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Преподаватель" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,3" />
+                        <TextBox x:Name="TxtTeacher" Style="{StaticResource GlassInputBox}" />
+                    </StackPanel>
+                </Grid>
+                <DockPanel>
+                    <TextBlock Text="Цвет стикера" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                    <StackPanel x:Name="ClassSwatchesPanel" Orientation="Horizontal" HorizontalAlignment="Right" />
+                </DockPanel>
+            </StackPanel>
+
+            <!-- Footer Actions -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="BtnDelete" Content="Удалить" Foreground="#E11D48" Style="{StaticResource FlatPillButton}" Margin="0,0,6,0" Click="Delete_Click" />
+                    <Button x:Name="BtnFiles" Content="📎 Файлы" Style="{StaticResource FlatPillButton}" Background="{DynamicResource CardBgBrush}" Click="OpenFiles_Click" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button Content="Отмена" Style="{StaticResource FlatPillButton}" Margin="0,0,6,0" Click="Cancel_Click" />
+                    <Button Content="Сохранить" Style="{StaticResource PurpleActionButton}" Click="Save_Click" IsDefault="True" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>

@@ -1,0 +1,481 @@
+<Window x:Class="WeekPulse.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="WeekPulse"
+        Width="366"
+        Height="560"
+        MinWidth="340"
+        MinHeight="460"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        ShowInTaskbar="False"
+        Topmost="False"
+        Background="Transparent"
+        ResizeMode="CanResizeWithGrip"
+        KeyDown="Window_KeyDown">
+    <Border x:Name="OuterShell"
+            Background="{DynamicResource ShellBgBrush}"
+            BorderBrush="{DynamicResource ShellBorderBrush}"
+            BorderThickness="1.5"
+            CornerRadius="28"
+            ClipToBounds="True">
+        <Grid x:Name="InnerShellGrid" SizeChanged="InnerShellGrid_SizeChanged">
+            <!-- Ambient Soft Pastel Spheres (GPU accelerated, zero BlurEffect overhead) -->
+            <Canvas IsHitTestVisible="False" ClipToBounds="True">
+                <Ellipse Width="260" Height="260" Canvas.Left="-60" Canvas.Top="-70" Fill="{DynamicResource OrbPrimaryBrush}" />
+                <Ellipse Width="300" Height="300" Canvas.Right="-80" Canvas.Top="110" Fill="{DynamicResource OrbSecondaryBrush}" />
+                <Ellipse Width="220" Height="220" Canvas.Left="140" Canvas.Bottom="-80" Fill="{DynamicResource OrbPrimaryBrush}" Opacity="0.7" />
+            </Canvas>
+
+            <!-- ==================== MODE A: ULTRA-CLEAN WIDGET ==================== -->
+            <Grid x:Name="WidgetRoot" Visibility="Visible">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Header: Thin clock + date + auto parity + ring -->
+                <Grid Margin="20,18,20,12" Background="Transparent" MouseLeftButtonDown="DragArea_MouseLeftButtonDown">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock x:Name="TxtWidgetClock" Text="15:17" FontSize="34" FontWeight="Light" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,-4,0,0" />
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                            <TextBlock x:Name="TxtWidgetDate" Text="Понедельник, 14 дек · " FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="TxtWidgetParity" Text="Чётная" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Grid Grid.Column="1" Width="48" Height="48" VerticalAlignment="Center">
+                        <Canvas x:Name="WidgetRingCanvas" Width="48" Height="48" />
+                        <TextBlock x:Name="TxtWidgetPct" Text="0%" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                </Grid>
+
+                <!-- Body: Active White Card + Next 2 + Focus -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="18,0,18,12">
+                    <StackPanel>
+                        <!-- Pure White Active Card -->
+                        <Border Background="{DynamicResource ActiveCardBgBrush}"
+                                BorderBrush="{DynamicResource ShellBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="20"
+                                Padding="14"
+                                Margin="0,0,0,10">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.08" Color="#6D4CB2" />
+                            </Border.Effect>
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="40" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource DarkBadgeBgBrush}" VerticalAlignment="Top">
+                                        <TextBlock Text="◷" FontSize="18" Foreground="{DynamicResource DarkBadgeFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="2">
+                                        <DockPanel>
+                                            <TextBlock x:Name="TxtWidgetNowSlot" Text="СЕЙЧАС · 14:35–16:10" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
+                                            <TextBlock x:Name="TxtWidgetNowLeft" Text="53 мин" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Right" />
+                                        </DockPanel>
+                                        <TextBlock x:Name="TxtWidgetNowTitle" Text="Базы данных (курсовая)" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                        <TextBlock x:Name="TxtWidgetNowRoom" Text="Дома · ПК" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Grid>
+                                <Border Height="4" CornerRadius="2" Background="{DynamicResource BorderSoftBrush}" Margin="0,10,0,0">
+                                    <Border x:Name="WidgetNowProgressFill" Height="4" CornerRadius="2" HorizontalAlignment="Left" Width="120" Background="{DynamicResource PurpleGradBrush}" />
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Collapsible Today Full Schedule inside Widget -->
+                        <Button x:Name="BtnWidgetTodayToggle"
+                                Content="Расписание на сегодня ▾"
+                                HorizontalContentAlignment="Stretch"
+                                Margin="0,0,0,10"
+                                Padding="12,6"
+                                FontSize="11.5"
+                                Style="{StaticResource FlatPillButton}"
+                                Background="{DynamicResource CardBgBrush}"
+                                Click="ToggleWidgetTodayList_Click" />
+                        <StackPanel x:Name="WidgetTodayListPanel" Visibility="Collapsed" Margin="0,0,0,12" />
+
+                        <!-- Focus Tasks -->
+                        <DockPanel Margin="2,0,2,8">
+                            <TextBlock Text="ФОКУС НЕДЕЛИ" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}" />
+                            <TextBlock x:Name="TxtWidgetFocusCount" Text="2/7" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Right" />
+                        </DockPanel>
+                        <StackPanel x:Name="WidgetFocusPanel" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Floating Dock with Center Quick-Add Button & Today Button -->
+                <Border Grid.Row="2" Background="{DynamicResource DockBgBrush}" BorderBrush="{DynamicResource ShellBorderBrush}" BorderThickness="0,1,0,0" Padding="10,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Button Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Click="WidgetOpenWeek_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock Text="▦" FontSize="15" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                <TextBlock Text="Неделя" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="1" Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Click="WidgetOpenToday_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock Text="◷" FontSize="15" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                <TextBlock Text="Сегодня" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+                            </StackPanel>
+                        </Button>
+
+                        <Grid Grid.Column="2" Margin="4,-24,4,0">
+                            <Button x:Name="BtnWidgetAdd" Width="52" Height="52" Cursor="Hand" ToolTip="Добавить задачу или занятие" Click="OpenAddDialog_Click">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{DynamicResource PurpleGradBrush}" CornerRadius="26" BorderBrush="#88FFFFFF" BorderThickness="1.5">
+                                            <Border.Effect>
+                                                <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.45" Color="#7C5CFA" />
+                                            </Border.Effect>
+                                            <TextBlock Text="+" FontSize="26" FontWeight="SemiBold" Margin="0,-2,0,0" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </Grid>
+
+                        <Button Grid.Column="3" Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Click="WidgetOpenBoards_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock Text="◫" FontSize="15" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                <TextBlock Text="Доски" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="4" Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Click="OpenSettings_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock Text="⚙" FontSize="15" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                <TextBlock Text="Настр." FontSize="10" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ==================== MODE B: FULL PLANNER WINDOW ==================== -->
+            <Grid x:Name="FullRoot" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Airy Top Header -->
+                <Grid Margin="20,16,20,12" Background="Transparent" MouseLeftButtonDown="DragArea_MouseLeftButtonDown">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Tabs -->
+                    <Border Background="{DynamicResource CardBgBrush}" CornerRadius="16" Padding="4">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="TabBtnWeek" Content="Неделя" Style="{StaticResource FlatPillButton}" Click="TabBtnWeek_Click" />
+                            <Button x:Name="TabBtnBoards" Content="Доски" Style="{StaticResource FlatPillButton}" Click="TabBtnBoards_Click" />
+                            <Button x:Name="TabBtnToday" Content="Сегодня" Style="{StaticResource FlatPillButton}" Click="TabBtnToday_Click" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Week Range, Auto Parity & Current Day Button -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Button Content="‹" Width="32" Height="32" FontSize="13.5" Padding="0" Style="{StaticResource FlatPillButton}" ToolTip="Предыдущая неделя" Click="PrevWeek_Click" />
+                        <TextBlock x:Name="TxtCurrentWeekRange" Text="14 – 20 дек." FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="10,0,6,0" VerticalAlignment="Center" />
+                        <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1" CornerRadius="12" Padding="10,4" Margin="0,0,6,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtFullParity" Text="Чётная неделя" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                        </Border>
+                        <Button Content="›" Width="32" Height="32" FontSize="13.5" Padding="0" Style="{StaticResource FlatPillButton}" ToolTip="Следующая неделя" Click="NextWeek_Click" />
+                        <Button x:Name="BtnGoToday" Content="Текущий день" Margin="8,0,0,0" Padding="11,5" Style="{StaticResource FlatPillButton}" Background="{DynamicResource ActiveCardBgBrush}" Foreground="{DynamicResource AccentBrush}" ToolTip="Перейти к сегодняшнему дню и неделе" Click="GoThisWeek_Click" />
+                    </StackPanel>
+
+                    <!-- Right Actions -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="+ Добавить" Margin="0,0,6,0" Style="{StaticResource PurpleActionButton}" Click="OpenAddDialog_Click" />
+                        <Button Content="⚙" Width="32" Height="32" FontSize="13.5" Padding="0" Margin="0,0,6,0" Style="{StaticResource FlatPillButton}" ToolTip="Настройки" Click="OpenSettings_Click" />
+                        <Button Content="Уменьшить виджет ⤡" Style="{StaticResource FlatPillButton}" ToolTip="Уменьшить в компактный виджет на рабочем столе (Esc)" Click="CollapseToWidget_Click" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Tab 1: Week Timeline Grid + Focus Column -->
+                <Grid x:Name="TabWeekView" Grid.Row="1" Margin="18,0,18,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="250" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left Column: Week Focus -->
+                    <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource ShellBorderBrush}" BorderThickness="1" CornerRadius="22" Padding="13">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock Text="Фокус недели" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                <TextBlock x:Name="TxtFullFocusCount" Text="2/7" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="FullFocusPanel" />
+                            </ScrollViewer>
+                            <Grid Grid.Row="2" Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtQuickWeekFocus" Style="{StaticResource GlassInputBox}" KeyDown="TxtQuickWeekFocus_KeyDown" />
+                                <Button Grid.Column="2" Content="+" Width="32" Height="32" Padding="0" Style="{StaticResource PurpleActionButton}" Click="AddQuickWeekFocus_Click" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Right: Continuous 7-Day Time-Grid -->
+                    <Border Grid.Column="2" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource ShellBorderBrush}" BorderThickness="1" CornerRadius="22" Padding="14,12,14,10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock x:Name="TxtWeekGridHint"
+                                           Text="Пн–Вс · нажмите на свободное время, чтобы добавить блок"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button x:Name="BtnEditMode"
+                                            Content="✎ Режим редактирования"
+                                            Margin="0,0,6,0"
+                                            Style="{StaticResource FlatPillButton}"
+                                            Background="{DynamicResource ActiveCardBgBrush}"
+                                            ToolTip="Перетаскивайте блоки мышью по дням и времени (:00 / :30)"
+                                            Click="ToggleEditMode_Click" />
+                                    <Button x:Name="BtnSyncTpu"
+                                            Content="↻ ТПУ"
+                                            Style="{StaticResource FlatPillButton}"
+                                            Background="{DynamicResource ActiveCardBgBrush}"
+                                            ToolTip="Обновить расписание с сайта ТПУ"
+                                            Click="SyncTpu_Click" />
+                                </StackPanel>
+                            </DockPanel>
+
+                            <!-- Fixed 7-Day Header Strip -->
+                            <Grid Grid.Row="1" Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="46" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="6" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Время"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="2,0,0,0" />
+                                <UniformGrid x:Name="WeekDaysHeaderGrid" Grid.Column="1" Columns="7" />
+                            </Grid>
+
+                            <!-- Scrollable Continuous Timeline -->
+                            <ScrollViewer x:Name="WeekTimelineScroll"
+                                          Grid.Row="2"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          VerticalScrollBarVisibility="Auto"
+                                          PanningMode="VerticalOnly">
+                                <Grid x:Name="WeekTimelineBody">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="46" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Canvas x:Name="WeekTimeRulerCanvas" IsHitTestVisible="False" />
+                                    <Canvas x:Name="WeekDaysCanvas"
+                                            Grid.Column="1"
+                                            Background="Transparent"
+                                            ClipToBounds="True"
+                                            SizeChanged="WeekDaysCanvas_SizeChanged"
+                                            MouseLeftButtonDown="WeekDaysCanvas_MouseLeftButtonDown"
+                                            MouseMove="WeekDaysCanvas_MouseMove"
+                                            MouseLeftButtonUp="WeekDaysCanvas_MouseLeftButtonUp"
+                                            LostMouseCapture="WeekDaysCanvas_LostMouseCapture" />
+                                </Grid>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Tab 2: Subject & Personal Boards -->
+                <Grid x:Name="TabBoardsView" Grid.Row="1" Margin="20,0,20,18" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Margin="0,0,0,12">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="BtnBoardAll" Content="Все доски" Margin="0,0,6,0" Style="{StaticResource FlatPillButton}" Click="BoardFilter_Click" Tag="all" />
+                            <Button x:Name="BtnBoardStudy" Content="Учёба (предметы)" Margin="0,0,6,0" Style="{StaticResource FlatPillButton}" Click="BoardFilter_Click" Tag="study" />
+                            <Button x:Name="BtnBoardWork" Content="Работа" Margin="0,0,6,0" Style="{StaticResource FlatPillButton}" Click="BoardFilter_Click" Tag="work" />
+                            <Button x:Name="BtnBoardLife" Content="Личное" Style="{StaticResource FlatPillButton}" Click="BoardFilter_Click" Tag="life" />
+                        </StackPanel>
+                        <Button Content="+ Новая доска" HorizontalAlignment="Right" Style="{StaticResource FlatPillButton}" Background="{DynamicResource ActiveCardBgBrush}" Click="OpenAddBoard_Click" />
+                    </DockPanel>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <WrapPanel x:Name="BoardsWrapPanel" ItemWidth="312" />
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- Tab 3: Today Analytics & Dial + Chart (Reference 2 Screens 2 & 3) -->
+                <Grid x:Name="TabTodayView" Grid.Row="1" Margin="20,0,20,18" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="0.92*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="1.2*" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel>
+                        <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource ShellBorderBrush}" BorderThickness="1" CornerRadius="24" Padding="18" Margin="0,0,0,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="160" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid Width="156" Height="156">
+                                    <Canvas x:Name="TodayDialCanvas" Width="156" Height="156" />
+                                    <Border Width="114" Height="114" CornerRadius="57" Background="{DynamicResource ActiveCardBgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                            <TextBlock x:Name="TxtTodayDialPct" Text="67%" FontSize="28" FontWeight="Light" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" />
+                                            <TextBlock x:Name="TxtTodayDialSub" Text="4 из 6 дел" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                    <Border Background="{DynamicResource ActiveCardBgBrush}" CornerRadius="16" Padding="12" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <TextBlock Text="Срочных дел (★)" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                            <TextBlock x:Name="TxtTodayUrgentCount" Text="3" FontSize="24" FontWeight="Light" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{DynamicResource ActiveCardBgBrush}" CornerRadius="16" Padding="12">
+                                        <StackPanel>
+                                            <TextBlock Text="Активных досок" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                            <TextBlock x:Name="TxtTodayBoardsCount" Text="14" FontSize="24" FontWeight="Light" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource ShellBorderBrush}" BorderThickness="1" CornerRadius="24" Padding="18">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <TextBlock Text="Нагрузка недели (занятия и дела)" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock x:Name="TxtTodayChartParity" Text="Чётная" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Right" />
+                                </DockPanel>
+                                <Canvas x:Name="TodayChartCanvas" Height="118" Margin="0,4,0,4" />
+                                <UniformGrid Columns="7" Margin="6,2,6,0">
+                                    <TextBlock Text="Пн" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Вт" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Ср" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Чт" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Пт" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Сб" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Вс" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <Border Grid.Column="2" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource ShellBorderBrush}" BorderThickness="1" CornerRadius="24" Padding="18">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <StackPanel Margin="0,0,0,12">
+                                <TextBlock x:Name="TxtTodayRightTitle" Text="Воскресенье, 13 декабря" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                <TextBlock Text="Слоты сегодняшнего дня и важные дела" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" />
+                            </StackPanel>
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="TodaySlotsPanel" />
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- ==================== TOAST BANNER ==================== -->
+            <Border x:Name="ToastBanner"
+                    Visibility="Collapsed"
+                    VerticalAlignment="Bottom"
+                    HorizontalAlignment="Center"
+                    MaxWidth="560"
+                    MinWidth="260"
+                    Margin="16,0,16,18"
+                    Background="{DynamicResource ActiveCardBgBrush}"
+                    BorderBrush="{DynamicResource ShellBorderBrush}"
+                    BorderThickness="1.5"
+                    CornerRadius="18"
+                    Padding="14,9">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.22" Color="#4C1D95" />
+                </Border.Effect>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Ellipse x:Name="ToastLed" Width="9" Height="9" Fill="#7C5CFA" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock x:Name="TxtToastMessage"
+                               Grid.Column="1"
+                               Text=""
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnToastCancelEdit"
+                                Content="Готово"
+                                Visibility="Collapsed"
+                                Margin="8,0,0,0"
+                                Padding="10,4"
+                                FontSize="11"
+                                Style="{StaticResource FlatPillButton}"
+                                Click="CancelEditMode_Click" />
+                        <Button Content="✕"
+                                Width="24"
+                                Height="24"
+                                Padding="0"
+                                Margin="6,0,0,0"
+                                Style="{StaticResource FlatPillButton}"
+                                Click="CloseToast_Click" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

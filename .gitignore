@@ -1,0 +1,8 @@
+bin/
+obj/
+.vs/
+/data/
+/publish/
+/dist/
+/WeekPulseWidget.exe
+*.user
