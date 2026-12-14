@@ -222,7 +222,7 @@ public sealed class SyncService
         }
         catch (HttpRequestException ex)
         {
-            throw new InvalidOperationException($"Сервер недоступен: {ex.Message}", ex);
+            throw new InvalidOperationException("Нет связи с сервером синхронизации.", ex);
         }
         catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
         {

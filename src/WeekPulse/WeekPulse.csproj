@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>WeekPulse</AssemblyName>
     <RootNamespace>WeekPulse</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <ApplicationIcon>Assets\weekpulse.ico</ApplicationIcon>
   </PropertyGroup>
 

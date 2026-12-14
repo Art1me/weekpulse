@@ -126,46 +126,37 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <Button Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Click="WidgetOpenWeek_Click">
+                        <Button Style="{StaticResource DockTabButton}" Click="WidgetOpenWeek_Click">
                             <StackPanel HorizontalAlignment="Center">
-                                <TextBlock Text="▦" FontSize="15" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
-                                <TextBlock Text="Неделя" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="▦" FontSize="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Неделя" FontSize="10" FontWeight="Medium" />
                             </StackPanel>
                         </Button>
 
-                        <Button Grid.Column="1" Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Click="WidgetOpenToday_Click">
+                        <Button Grid.Column="1" Style="{StaticResource DockTabButton}" Click="WidgetOpenToday_Click">
                             <StackPanel HorizontalAlignment="Center">
-                                <TextBlock Text="◷" FontSize="15" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
-                                <TextBlock Text="Сегодня" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="◷" FontSize="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Сегодня" FontSize="10" FontWeight="Medium" />
                             </StackPanel>
                         </Button>
 
                         <Grid Grid.Column="2" Margin="4,-24,4,0">
-                            <Button x:Name="BtnWidgetAdd" Width="52" Height="52" Cursor="Hand" ToolTip="Добавить задачу или занятие" Click="OpenAddDialog_Click">
-                                <Button.Template>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border Background="{DynamicResource PurpleGradBrush}" CornerRadius="26" BorderBrush="#88FFFFFF" BorderThickness="1.5">
-                                            <Border.Effect>
-                                                <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.45" Color="#7C5CFA" />
-                                            </Border.Effect>
-                                            <TextBlock Text="+" FontSize="26" FontWeight="SemiBold" Margin="0,-2,0,0" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Border>
-                                    </ControlTemplate>
-                                </Button.Template>
+                            <Button x:Name="BtnWidgetAdd" Style="{StaticResource DockFabButton}" ToolTip="Добавить задачу или занятие" Click="OpenAddDialog_Click">
+                                <TextBlock Text="+" FontSize="26" FontWeight="SemiBold" Margin="0,-2,0,0" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Button>
                         </Grid>
 
-                        <Button Grid.Column="3" Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Click="WidgetOpenBoards_Click">
+                        <Button Grid.Column="3" Style="{StaticResource DockTabButton}" Click="WidgetOpenBoards_Click">
                             <StackPanel HorizontalAlignment="Center">
-                                <TextBlock Text="◫" FontSize="15" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
-                                <TextBlock Text="Доски" FontSize="10" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="◫" FontSize="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Доски" FontSize="10" FontWeight="Medium" />
                             </StackPanel>
                         </Button>
 
-                        <Button Grid.Column="4" Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Click="OpenSettings_Click">
+                        <Button Grid.Column="4" Style="{StaticResource DockTabButton}" Click="OpenSettings_Click">
                             <StackPanel HorizontalAlignment="Center">
-                                <TextBlock Text="⚙" FontSize="15" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
-                                <TextBlock Text="Настр." FontSize="10" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="⚙" FontSize="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Настр." FontSize="10" FontWeight="Medium" />
                             </StackPanel>
                         </Button>
                     </Grid>

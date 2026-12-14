@@ -151,10 +151,10 @@ class SyncService {
       return await request().timeout(_timeout);
     } on TimeoutException {
       throw SyncException('Превышено время ожидания ответа от сервера.');
-    } on SocketException catch (e) {
-      throw SyncException('Сервер недоступен: ${e.message}');
-    } on http.ClientException catch (e) {
-      throw SyncException('Ошибка сети: ${e.message}');
+    } on SocketException {
+      throw SyncException('Нет связи с сервером синхронизации.');
+    } on http.ClientException {
+      throw SyncException('Нет связи с сервером синхронизации.');
     }
   }
 
