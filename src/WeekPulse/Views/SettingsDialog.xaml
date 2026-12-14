@@ -174,19 +174,14 @@
                                            FontSize="11"
                                            Foreground="{DynamicResource TextMutedBrush}"
                                            VerticalAlignment="Center" />
-                                <TextBlock Text="Синхронизация (Poco X3 Pro)"
+                                <TextBlock Text="Облачная синхронизация"
                                            FontSize="12.5"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextPrimaryBrush}"
                                            VerticalAlignment="Center" />
                             </DockPanel>
 
-                            <TextBlock Text="Адрес сервера" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4" />
-                            <TextBox x:Name="TxtSyncServerUrl"
-                                     Style="{StaticResource GlassInputBox}"
-                                     ToolTip="Например: http://192.168.31.217:8443" />
-
-                            <StackPanel x:Name="PanelSyncSignedOut" Margin="0,8,0,0">
+                            <StackPanel x:Name="PanelSyncSignedOut" Margin="0,4,0,0">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -258,7 +253,7 @@
                             </StackPanel>
 
                             <TextBlock x:Name="LblCloudSyncStatus"
-                                       Text="Веб-доступ с телефона: откройте /weekpulse в браузере"
+                                       Text="Войдите или создайте аккаунт для синхронизации между ПК и телефоном"
                                        FontSize="11"
                                        Foreground="{DynamicResource TextMutedBrush}"
                                        Margin="2,6,2,0"

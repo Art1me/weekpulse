@@ -635,11 +635,6 @@ public partial class SettingsDialog : Window
 
     private void RenderSyncState(string? overrideStatus = null)
     {
-        if (string.IsNullOrWhiteSpace(TxtSyncServerUrl.Text))
-        {
-            TxtSyncServerUrl.Text = _syncConfig.ServerUrl;
-        }
-
         bool signedIn = _syncConfig.IsSignedIn;
         PanelSyncSignedOut.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
         PanelSyncSignedIn.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
@@ -661,11 +656,11 @@ public partial class SettingsDialog : Window
                 out var dt)
                 ? dt.ToString("dd.MM HH:mm", CultureInfo.InvariantCulture)
                 : "не выполнена";
-            LblCloudSyncStatus.Text = $"Последняя синхронизация: {timeText} · веб: {_syncConfig.ServerUrl}/weekpulse";
+            LblCloudSyncStatus.Text = $"Последняя синхронизация: {timeText}";
         }
         else
         {
-            LblCloudSyncStatus.Text = $"Веб-доступ с телефона: {_syncConfig.ServerUrl}/weekpulse";
+            LblCloudSyncStatus.Text = "Войдите или создайте аккаунт для синхронизации между ПК и телефоном";
         }
     }
 
@@ -689,7 +684,7 @@ public partial class SettingsDialog : Window
         try
         {
             _syncConfig = await _onAuthSync(
-                TxtSyncServerUrl.Text,
+                SyncConfig.DefaultServerUrl,
                 TxtSyncUsername.Text,
                 TxtSyncPassword.Password,
                 isRegister);
@@ -713,8 +708,8 @@ public partial class SettingsDialog : Window
         LblCloudSyncStatus.Text = "Синхронизация…";
         try
         {
-            SyncResult res = await _onSyncCloudNow(TxtSyncServerUrl.Text);
-            _syncConfig.ServerUrl = SyncService.NormalizeServerUrl(TxtSyncServerUrl.Text);
+            SyncResult res = await _onSyncCloudNow(SyncConfig.DefaultServerUrl);
+            _syncConfig.ServerUrl = SyncConfig.DefaultServerUrl;
             _syncConfig.Cursor = res.NewCursor;
             _syncConfig.LastSyncIso = res.SyncedAtIso;
             RenderSyncState($"✓ Синхронизировано (v{res.NewCursor})");
@@ -759,17 +754,7 @@ public partial class SettingsDialog : Window
             NeedsTpuSyncAfterSave = true;
         }
 
-        if (_onSaveSyncUrl is not null && !string.IsNullOrWhiteSpace(TxtSyncServerUrl.Text))
-        {
-            try
-            {
-                _onSaveSyncUrl(SyncService.NormalizeServerUrl(TxtSyncServerUrl.Text));
-            }
-            catch
-            {
-                // Ignore malformed URL on passive save
-            }
-        }
+        _onSaveSyncUrl?.Invoke(SyncConfig.DefaultServerUrl);
 
         _onLiveUpdate(ClonePrefs(_prefs));
         DialogResult = true;

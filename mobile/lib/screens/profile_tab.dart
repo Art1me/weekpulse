@@ -5,56 +5,16 @@ import '../state/app_controller.dart';
 import '../theme/glass_theme.dart';
 import 'auth_screen.dart';
 
-class ProfileTab extends StatefulWidget {
+class ProfileTab extends StatelessWidget {
   const ProfileTab({super.key, required this.controller});
 
   final AppController controller;
 
   @override
-  State<ProfileTab> createState() => _ProfileTabState();
-}
-
-class _ProfileTabState extends State<ProfileTab> {
-  late final TextEditingController _serverCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _serverCtrl = TextEditingController(text: widget.controller.syncConfig.serverUrl);
-  }
-
-  @override
-  void dispose() {
-    _serverCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _saveServerUrl() async {
-    try {
-      await widget.controller.updateServerUrl(_serverCtrl.text);
-      _serverCtrl.text = widget.controller.syncConfig.serverUrl;
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Адрес сервера сохранён')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final ctrl = widget.controller;
-    final pal = WeekPulsePalette.of(ctrl.isDarkTheme);
-    final cfg = ctrl.syncConfig;
-    final isEven = ctrl.getWeekParity(DateTime.now()) == 'even';
-
-    if (_serverCtrl.text != cfg.serverUrl && !FocusScope.of(context).hasFocus) {
-      _serverCtrl.text = cfg.serverUrl;
-    }
+    final pal = WeekPulsePalette.of(controller.isDarkTheme);
+    final cfg = controller.syncConfig;
+    final isEven = controller.getWeekParity(DateTime.now()) == 'even';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 108),
@@ -90,7 +50,7 @@ class _ProfileTabState extends State<ProfileTab> {
                         ),
                         Text(
                           cfg.isSignedIn
-                              ? 'Версия v${cfg.cursor}${ctrl.pendingCount > 0 ? ' · в очереди: ${ctrl.pendingCount}' : ''}'
+                              ? 'Версия v${cfg.cursor}${controller.pendingCount > 0 ? ' · в очереди: ${controller.pendingCount}' : ''}'
                               : 'Аккаунт синхронизации не подключён',
                           style: TextStyle(color: pal.textMuted, fontSize: 12.5),
                         ),
@@ -99,55 +59,30 @@ class _ProfileTabState extends State<ProfileTab> {
                   ),
                 ],
               ),
-              if (ctrl.lastSyncError != null && ctrl.lastSyncError!.isNotEmpty) ...[
+              if (controller.lastSyncError != null && controller.lastSyncError!.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'Ошибка: ${ctrl.lastSyncError}',
+                  'Ошибка: ${controller.lastSyncError}',
                   style: const TextStyle(color: Color(0xFFFB7185), fontSize: 12.5),
                 ),
               ],
-              const SizedBox(height: 12),
-              Text('Сервер синхронизации', style: TextStyle(color: pal.textMuted, fontSize: 12)),
-              const SizedBox(height: 5),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _serverCtrl,
-                      keyboardType: TextInputType.url,
-                      decoration: const InputDecoration(hintText: 'http://192.168.31.217:8443'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: _saveServerUrl,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(54, 46),
-                      foregroundColor: pal.textPrimary,
-                      side: BorderSide(color: pal.borderSoft),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                    child: const Text('Ок', style: TextStyle(fontWeight: FontWeight.w700)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               if (cfg.isSignedIn)
                 Row(
                   children: [
                     Expanded(
                       flex: 2,
                       child: PurpleGradientButton(
-                        label: ctrl.isSyncing ? 'Синхронизация…' : 'Синхронизировать',
-                        loading: ctrl.isSyncing,
+                        label: controller.isSyncing ? 'Синхронизация…' : 'Синхронизировать',
+                        loading: controller.isSyncing,
                         height: 44,
-                        onPressed: () => ctrl.syncNow(),
+                        onPressed: () => controller.syncNow(),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: OutlinedButton(
-                        onPressed: ctrl.isSyncing ? null : ctrl.logout,
+                        onPressed: controller.isSyncing ? null : controller.logout,
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size.fromHeight(44),
                           foregroundColor: const Color(0xFFFB7185),
@@ -167,7 +102,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (routeCtx) => AuthScreen(
-                          controller: ctrl,
+                          controller: controller,
                           showSkipOffline: false,
                           onDone: () => Navigator.of(routeCtx).pop(),
                         ),
@@ -195,18 +130,18 @@ class _ProfileTabState extends State<ProfileTab> {
                   Expanded(
                     child: _ThemeOptionButton(
                       label: 'Светлое стекло',
-                      selected: !ctrl.isDarkTheme,
+                      selected: !controller.isDarkTheme,
                       palette: pal,
-                      onTap: () => ctrl.setThemeMode('light'),
+                      onTap: () => controller.setThemeMode('light'),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: _ThemeOptionButton(
                       label: 'Тёмное стекло',
-                      selected: ctrl.isDarkTheme,
+                      selected: controller.isDarkTheme,
                       palette: pal,
-                      onTap: () => ctrl.setThemeMode('dark'),
+                      onTap: () => controller.setThemeMode('dark'),
                     ),
                   ),
                 ],
@@ -237,7 +172,7 @@ class _ProfileTabState extends State<ProfileTab> {
                 ),
               ),
               OutlinedButton(
-                onPressed: ctrl.flipCurrentWeekParity,
+                onPressed: controller.flipCurrentWeekParity,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: pal.textPrimary,
                   side: BorderSide(color: pal.borderSoft),

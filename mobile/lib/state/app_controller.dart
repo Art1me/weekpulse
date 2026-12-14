@@ -68,7 +68,7 @@ class AppController extends ChangeNotifier {
     _prefs = await SharedPreferences.getInstance();
     _themeMode = _prefs!.getString('wp_theme') ?? 'dark';
     _syncConfig = SyncConfig(
-      serverUrl: _prefs!.getString('wp_server_url') ?? ScheduleDefaults.defaultServerUrl,
+      serverUrl: ScheduleDefaults.defaultServerUrl,
       username: _prefs!.getString('wp_username') ?? '',
       token: _prefs!.getString('wp_token') ?? '',
       cursor: _prefs!.getInt('wp_cursor') ?? 0,
@@ -195,12 +195,6 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     await syncNow(throwOnError: false);
-  }
-
-  Future<void> updateServerUrl(String rawUrl) async {
-    final normalized = SyncService.normalizeServerUrl(rawUrl);
-    await _saveSyncPrefs(_syncConfig.copyWith(serverUrl: normalized));
-    notifyListeners();
   }
 
   Future<void> logout() async {

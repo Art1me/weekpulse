@@ -236,9 +236,10 @@ public sealed partial class WeekPulseDb
         {
             return new SyncConfig();
         }
+        string storedUrl = r.GetString(0);
         return new SyncConfig
         {
-            ServerUrl = r.GetString(0),
+            ServerUrl = string.IsNullOrWhiteSpace(storedUrl) ? SyncConfig.DefaultServerUrl : storedUrl,
             Username = r.GetString(1),
             Token = r.GetString(2),
             Cursor = r.GetInt64(3),

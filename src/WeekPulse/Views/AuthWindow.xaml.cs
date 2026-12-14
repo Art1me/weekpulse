@@ -17,7 +17,6 @@ public partial class AuthWindow : Window
     private readonly WeekPulseDb _db;
     private readonly SyncService _syncService;
     private bool _isRegisterMode;
-    private bool _isServerPanelOpen;
     private bool _isBusy;
 
     public AuthWindow(WeekPulseDb db, SyncService syncService)
@@ -27,15 +26,11 @@ public partial class AuthWindow : Window
         _syncService = syncService;
 
         SyncConfig cfg = _db.GetSyncConfig();
-        TxtServerUrl.Text = string.IsNullOrWhiteSpace(cfg.ServerUrl)
-            ? "http://192.168.31.217:8443"
-            : cfg.ServerUrl;
         if (!string.IsNullOrWhiteSpace(cfg.Username))
         {
             TxtUsername.Text = cfg.Username;
         }
 
-        UpdateServerToggleLabel();
         SetMode(isRegister: false);
         Loaded += (_, _) => TxtUsername.Focus();
     }
@@ -86,44 +81,6 @@ public partial class AuthWindow : Window
         ClearStatus();
     }
 
-    private void BtnToggleServer_Click(object sender, RoutedEventArgs e)
-    {
-        _isServerPanelOpen = !_isServerPanelOpen;
-        PanelServerSettings.Visibility = _isServerPanelOpen ? Visibility.Visible : Visibility.Collapsed;
-        UpdateServerToggleLabel();
-    }
-
-    private void UpdateServerToggleLabel()
-    {
-        string raw = TxtServerUrl.Text.Trim();
-        string displayHost = string.IsNullOrWhiteSpace(raw) ? "не указан" : raw;
-        string normalized = raw;
-        if (!string.IsNullOrWhiteSpace(raw))
-        {
-            try
-            {
-                normalized = SyncService.NormalizeServerUrl(raw);
-                if (Uri.TryCreate(normalized, UriKind.Absolute, out var uri))
-                {
-                    displayHost = uri.IsDefaultPort ? uri.Host : $"{uri.Host}:{uri.Port}";
-                }
-            }
-            catch
-            {
-                // Keep raw text while user is typing
-            }
-        }
-
-        string chevron = _isServerPanelOpen ? "▴" : "▾";
-        BtnToggleServer.Content = $"Сервер синхронизации · {displayHost} {chevron}";
-        TxtMobileUrlHint.Text = string.IsNullOrWhiteSpace(normalized)
-            ? "Укажите URL сервера для синхронизации с телефоном"
-            : $"Мобильная версия: {normalized}/weekpulse";
-    }
-
-    private void TxtServerUrl_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) =>
-        UpdateServerToggleLabel();
-
     private void TxtUsername_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {
         HintUsername.Visibility = string.IsNullOrEmpty(TxtUsername.Text) ? Visibility.Visible : Visibility.Collapsed;
@@ -146,7 +103,6 @@ public partial class AuthWindow : Window
         string username = TxtUsername.Text.Trim();
         string password = TxtPassword.Password;
         string confirm = TxtConfirmPassword.Password;
-        string serverUrl = TxtServerUrl.Text.Trim();
 
         if (username.Length < 3)
         {
@@ -174,11 +130,11 @@ public partial class AuthWindow : Window
         {
             if (_isRegisterMode)
             {
-                await _syncService.RegisterAsync(serverUrl, username, password);
+                await _syncService.RegisterAsync(SyncConfig.DefaultServerUrl, username, password);
             }
             else
             {
-                await _syncService.LoginAsync(serverUrl, username, password);
+                await _syncService.LoginAsync(SyncConfig.DefaultServerUrl, username, password);
             }
 
             ShowStatus("Первичная синхронизация…", isError: false);
@@ -208,21 +164,7 @@ public partial class AuthWindow : Window
     {
         if (_isBusy) return;
 
-        string? normalizedUrl = null;
-        string raw = TxtServerUrl.Text.Trim();
-        if (!string.IsNullOrWhiteSpace(raw))
-        {
-            try
-            {
-                normalizedUrl = SyncService.NormalizeServerUrl(raw);
-            }
-            catch
-            {
-                // Ignore invalid custom URL when skipping offline
-            }
-        }
-
-        _db.MarkAuthPromptSeen(normalizedUrl);
+        _db.MarkAuthPromptSeen(SyncConfig.DefaultServerUrl);
         DialogResult = true;
         Close();
     }
@@ -245,7 +187,6 @@ public partial class AuthWindow : Window
         TxtUsername.IsEnabled = !busy;
         TxtPassword.IsEnabled = !busy;
         TxtConfirmPassword.IsEnabled = !busy;
-        TxtServerUrl.IsEnabled = !busy;
     }
 
     private void ShowStatus(string message, bool isError)

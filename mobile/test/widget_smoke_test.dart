@@ -70,6 +70,8 @@ void main() {
 
     expect(find.text('Добро пожаловать в WeekPulse'), findsOneWidget);
     expect(find.text('Продолжить локально без аккаунта'), findsOneWidget);
+    expect(find.textContaining('192.168.31.217'), findsNothing);
+    expect(find.textContaining('Сервер'), findsNothing);
 
     await tester.ensureVisible(find.text('Продолжить локально без аккаунта'));
     await tester.tap(find.text('Продолжить локально без аккаунта'));
@@ -85,6 +87,13 @@ void main() {
     expect(find.text('Учёба'), findsAtLeastNWidgets(2));
     expect(find.text('Работа'), findsAtLeastNWidgets(2));
     expect(find.text('Личные дела'), findsOneWidget);
+
+    await tester.tap(find.text('Профиль'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Войти или создать аккаунт'), findsOneWidget);
+    expect(find.textContaining('192.168.31.217'), findsNothing);
+    expect(find.textContaining('Сервер'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     ctrl.dispose();

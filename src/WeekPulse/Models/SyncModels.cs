@@ -4,7 +4,9 @@ namespace WeekPulse.Models;
 
 public sealed class SyncConfig
 {
-    public string ServerUrl { get; set; } = "http://192.168.31.217:8443";
+    public const string DefaultServerUrl = "http://192.168.31.217:8443";
+
+    public string ServerUrl { get; set; } = DefaultServerUrl;
     public string Username { get; set; } = string.Empty;
     public string Token { get; set; } = string.Empty;
     public long Cursor { get; set; }

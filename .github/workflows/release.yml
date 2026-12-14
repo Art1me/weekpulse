@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 jobs:
-  build-windows-release:
+  build-windows:
     runs-on: windows-latest
 
     steps:
@@ -22,15 +22,88 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Build, test and package WeekPulseSetup.exe
+      - name: Build, test and package Windows artifacts
         shell: pwsh
         run: ./build_release.ps1
 
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-assets
+          path: |
+            dist/WeekPulseSetup.exe
+            dist/WeekPulse-Portable-win-x64.zip
+
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install SQLite system library for FFI tests
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
+      - name: Install Flutter dependencies
+        working-directory: mobile
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        working-directory: mobile
+        run: flutter analyze
+
+      - name: Run unit and widget tests
+        working-directory: mobile
+        run: flutter test
+
+      - name: Build release APK
+        working-directory: mobile
+        run: flutter build apk --release
+
+      - name: Stage APK artifact
+        run: cp mobile/build/app/outputs/flutter-apk/app-release.apk WeekPulse-android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeekPulse-android-apk
+          path: WeekPulse-android.apk
+
+  publish-release:
+    needs: [build-windows, build-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify staged release files
+        run: ls -lh release-assets
+
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            dist/WeekPulseSetup.exe
-            dist/WeekPulse-Portable-win-x64.zip
+            release-assets/WeekPulseSetup.exe
+            release-assets/WeekPulse-Portable-win-x64.zip
+            release-assets/WeekPulse-android.apk
