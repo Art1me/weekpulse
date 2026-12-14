@@ -1,6 +1,10 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Windows;
 using WeekPulse.Data;
+using WeekPulse.Models;
+using WeekPulse.Services;
 using WeekPulse.Views;
 
 namespace WeekPulse;
@@ -35,24 +39,38 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        bool forceAuth = e.Args.Any(a => a.Equals("--auth", StringComparison.OrdinalIgnoreCase));
         string? startModeArg = null;
+        string? dbPathOverride = null;
         for (int i = 0; i < e.Args.Length; i++)
         {
             if (e.Args[i].Equals("--mode", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
             {
                 startModeArg = e.Args[i + 1].ToLowerInvariant();
             }
+            else if (e.Args[i].Equals("--db", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
+            {
+                dbPathOverride = e.Args[i + 1];
+            }
         }
 
-        _singleInstanceMutex = new Mutex(true, "WeekPulse_SingleInstance_Mutex", out bool createdNew);
+        bool isIsolatedDb = !string.IsNullOrWhiteSpace(dbPathOverride);
+        string mutexName = isIsolatedDb
+            ? $"WeekPulse_Isolated_{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(dbPathOverride!))))[..12]}"
+            : "WeekPulse_SingleInstance_Mutex";
+
+        _singleInstanceMutex = new Mutex(true, mutexName, out bool createdNew);
         if (!createdNew)
         {
-            string signalName = startModeArg == "full" ? ShowFullEventName : ShowWidgetEventName;
-            if (EventWaitHandle.TryOpenExisting(signalName, out var targetEvent))
+            if (!isIsolatedDb)
             {
-                using (targetEvent)
+                string signalName = startModeArg == "full" ? ShowFullEventName : ShowWidgetEventName;
+                if (EventWaitHandle.TryOpenExisting(signalName, out var targetEvent))
                 {
-                    targetEvent.Set();
+                    using (targetEvent)
+                    {
+                        targetEvent.Set();
+                    }
                 }
             }
             Shutdown();
@@ -60,35 +78,53 @@ public partial class App : System.Windows.Application
         }
 
         string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-        string dbPath = ResolveDbPath(baseDir);
+        string dbPath = isIsolatedDb ? Path.GetFullPath(dbPathOverride!) : ResolveDbPath(baseDir);
 
         var db = new WeekPulseDb(dbPath);
         db.InitializeAndSeed();
 
         ApplyTheme(db.GetPrefs().Theme);
 
+        SyncConfig syncCfg = db.GetSyncConfig();
+        if (forceAuth || (!syncCfg.IsSignedIn && !syncCfg.AuthPromptSeen))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var authWindow = new AuthWindow(db, new SyncService(db));
+            bool? proceed = authWindow.ShowDialog();
+            if (proceed != true)
+            {
+                Shutdown();
+                return;
+            }
+        }
+
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+
         var mainWindow = new MainWindow(db, startModeArg);
         MainWindow = mainWindow;
 
-        _showWidgetEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWidgetEventName);
-        _showFullEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowFullEventName);
-        _exitEvent = new EventWaitHandle(false, EventResetMode.ManualReset);
-        _ipcThread = new Thread(() =>
+        if (!isIsolatedDb)
         {
-            WaitHandle[] handles = [_showWidgetEvent, _showFullEvent, _exitEvent];
-            while (true)
+            _showWidgetEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWidgetEventName);
+            _showFullEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowFullEventName);
+            _exitEvent = new EventWaitHandle(false, EventResetMode.ManualReset);
+            _ipcThread = new Thread(() =>
             {
-                int idx = WaitHandle.WaitAny(handles);
-                if (idx == 2 || idx == WaitHandle.WaitTimeout) break;
-                string mode = idx == 1 ? "full" : "widget";
-                mainWindow.Dispatcher.BeginInvoke(() => mainWindow.ShowInMode(mode));
-            }
-        })
-        {
-            IsBackground = true,
-            Name = "WeekPulse_IPC",
-        };
-        _ipcThread.Start();
+                WaitHandle[] handles = [_showWidgetEvent, _showFullEvent, _exitEvent];
+                while (true)
+                {
+                    int idx = WaitHandle.WaitAny(handles);
+                    if (idx == 2 || idx == WaitHandle.WaitTimeout) break;
+                    string mode = idx == 1 ? "full" : "widget";
+                    mainWindow.Dispatcher.BeginInvoke(() => mainWindow.ShowInMode(mode));
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "WeekPulse_IPC",
+            };
+            _ipcThread.Start();
+        }
 
         mainWindow.Show();
     }

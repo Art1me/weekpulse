@@ -54,9 +54,13 @@ public partial class MainWindow : Window
     private const double PixelsPerMinute = PixelsPerHour / 60.0;
 
     private readonly WeekPulseDb _db;
+    private readonly SyncService _syncService;
     private readonly Win32TrayHotkeys _trayHotkeys;
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _toastAutoHideTimer;
+    private readonly DispatcherTimer _syncDebounceTimer;
+    private readonly DispatcherTimer _syncPollTimer;
+    private bool _isCloudSyncSignedIn;
 
     private AppPrefs _prefs;
     private DateOnly _today;
@@ -111,6 +115,18 @@ public partial class MainWindow : Window
             }
         };
 
+        _syncService = new SyncService(_db);
+        _isCloudSyncSignedIn = _db.GetSyncConfig().IsSignedIn;
+        _syncDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _syncDebounceTimer.Tick += (_, _) =>
+        {
+            _syncDebounceTimer.Stop();
+            _ = TriggerCloudSyncAsync(interactive: false);
+        };
+        _syncPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
+        _syncPollTimer.Tick += (_, _) => _ = TriggerCloudSyncAsync(interactive: false);
+        _db.LocalDataChanged += () => _ = Dispatcher.BeginInvoke(ScheduleCloudSyncDebounce);
+
         SourceInitialized += OnWindowSourceInitialized;
         Loaded += OnWindowLoaded;
         Closing += OnWindowClosing;
@@ -127,9 +143,45 @@ public partial class MainWindow : Window
     private void OnWindowLoaded(object sender, RoutedEventArgs e)
     {
         _clockTimer.Start();
+        _syncPollTimer.Start();
         UpdateInnerShellClip();
         RenderAll();
         _ = MaybeAutoSyncTpuAsync();
+        _ = TriggerCloudSyncAsync(interactive: false);
+    }
+
+    private void ScheduleCloudSyncDebounce()
+    {
+        if (!_isCloudSyncSignedIn) return;
+        _syncDebounceTimer.Stop();
+        _syncDebounceTimer.Start();
+    }
+
+    private async Task TriggerCloudSyncAsync(bool interactive)
+    {
+        SyncConfig cfg = _db.GetSyncConfig();
+        _isCloudSyncSignedIn = cfg.IsSignedIn;
+        if (!cfg.IsSignedIn) return;
+        try
+        {
+            SyncResult res = await _syncService.SyncNowAsync();
+            if (res.ChangedLocalData && _dragSession is null && !_isEditMode)
+            {
+                RenderAll();
+            }
+            if (interactive)
+            {
+                ShowToast($"Синхронизировано (v{res.NewCursor})", isSuccess: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            _isCloudSyncSignedIn = _db.GetSyncConfig().IsSignedIn;
+            if (interactive)
+            {
+                ShowToast($"Ошибка синхронизации: {ex.Message}", isSuccess: false);
+            }
+        }
     }
 
     private void InnerShellGrid_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateInnerShellClip();
@@ -244,6 +296,19 @@ public partial class MainWindow : Window
         SaveWidgetPositionIfNeeded();
         _clockTimer.Stop();
         _toastAutoHideTimer.Stop();
+        _syncDebounceTimer.Stop();
+        _syncPollTimer.Stop();
+        if (_isCloudSyncSignedIn)
+        {
+            try
+            {
+                Task.Run(() => _syncService.SyncNowAsync()).Wait(TimeSpan.FromSeconds(1.5));
+            }
+            catch
+            {
+                // Best-effort sync before exit
+            }
+        }
         _trayHotkeys.Dispose();
     }
 
@@ -2436,6 +2501,54 @@ public partial class MainWindow : Window
                 _prefs.TpuGroupName = updatedPrefs.TpuGroupName;
                 _db.SavePrefs(_prefs);
                 await SyncTpuScheduleAsync(updatedPrefs.TpuScheduleUrl, interactive: true, replaceAllTpu: replaceAll);
+            },
+            _db.GetSyncConfig(),
+            async (serverUrl, username, password, isRegister) =>
+            {
+                if (isRegister)
+                {
+                    await _syncService.RegisterAsync(serverUrl, username, password);
+                }
+                else
+                {
+                    await _syncService.LoginAsync(serverUrl, username, password);
+                }
+                _isCloudSyncSignedIn = true;
+                SyncResult res = await _syncService.SyncNowAsync();
+                if (res.ChangedLocalData)
+                {
+                    RenderAll();
+                }
+                return _db.GetSyncConfig();
+            },
+            async serverUrl =>
+            {
+                SyncConfig cfg = _db.GetSyncConfig();
+                string normalized = SyncService.NormalizeServerUrl(serverUrl);
+                if (!string.Equals(cfg.ServerUrl, normalized, StringComparison.Ordinal))
+                {
+                    cfg.ServerUrl = normalized;
+                    _db.SaveSyncConfig(cfg);
+                }
+                SyncResult res = await _syncService.SyncNowAsync();
+                _isCloudSyncSignedIn = _db.GetSyncConfig().IsSignedIn;
+                if (res.ChangedLocalData)
+                {
+                    RenderAll();
+                }
+                return res;
+            },
+            async () =>
+            {
+                await _syncService.LogoutAsync();
+                _isCloudSyncSignedIn = false;
+                _syncDebounceTimer.Stop();
+            },
+            serverUrl =>
+            {
+                SyncConfig cfg = _db.GetSyncConfig();
+                cfg.ServerUrl = serverUrl;
+                _db.SaveSyncConfig(cfg);
             }
         ) { Owner = this };
 

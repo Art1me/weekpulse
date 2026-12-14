@@ -17,6 +17,11 @@ public partial class SettingsDialog : Window
     private readonly Action _onFlipParity;
     private readonly Action _onClearData;
     private readonly Func<AppPrefs, bool, Task> _onSyncTpu;
+    private readonly Func<string, string, string, bool, Task<SyncConfig>>? _onAuthSync;
+    private readonly Func<string, Task<SyncResult>>? _onSyncCloudNow;
+    private readonly Func<Task>? _onLogoutSync;
+    private readonly Action<string>? _onSaveSyncUrl;
+    private SyncConfig _syncConfig;
     private bool _clearArmed;
     private readonly bool _initialized;
     private bool _isDraggingOpacity;
@@ -34,7 +39,12 @@ public partial class SettingsDialog : Window
         Action<AppPrefs> onLiveUpdate,
         Action onFlipParity,
         Action onClearData,
-        Func<AppPrefs, bool, Task> onSyncTpu)
+        Func<AppPrefs, bool, Task> onSyncTpu,
+        SyncConfig? syncConfig = null,
+        Func<string, string, string, bool, Task<SyncConfig>>? onAuthSync = null,
+        Func<string, Task<SyncResult>>? onSyncCloudNow = null,
+        Func<Task>? onLogoutSync = null,
+        Action<string>? onSaveSyncUrl = null)
     {
         InitializeComponent();
         SourceInitialized += (_, _) => DesktopPinHelper.ApplyToolWindowStyle(this);
@@ -45,12 +55,18 @@ public partial class SettingsDialog : Window
         _onFlipParity = onFlipParity;
         _onClearData = onClearData;
         _onSyncTpu = onSyncTpu;
+        _syncConfig = syncConfig ?? new SyncConfig();
+        _onAuthSync = onAuthSync;
+        _onSyncCloudNow = onSyncCloudNow;
+        _onLogoutSync = onLogoutSync;
+        _onSaveSyncUrl = onSaveSyncUrl;
 
         SliderOpacity.Value = Math.Clamp(_prefs.GlassOpacity, 0.74, 0.98);
         LblOpacity.Text = $"{Math.Round(SliderOpacity.Value * 100)}%";
         LblParityStatus.Text = $"Сейчас: {(currentParity == "even" ? "Чётная неделя" : "Нечётная неделя")}";
 
         RenderInitialTpuDisplay();
+        RenderSyncState();
         SyncThemeButtons();
         _initialized = true;
         Loaded += OnDialogLoaded;
@@ -617,11 +633,142 @@ public partial class SettingsDialog : Window
         }
     }
 
+    private void RenderSyncState(string? overrideStatus = null)
+    {
+        if (string.IsNullOrWhiteSpace(TxtSyncServerUrl.Text))
+        {
+            TxtSyncServerUrl.Text = _syncConfig.ServerUrl;
+        }
+
+        bool signedIn = _syncConfig.IsSignedIn;
+        PanelSyncSignedOut.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
+        PanelSyncSignedIn.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        LblSyncBadge.Text = signedIn ? $"@{_syncConfig.Username}" : "Не подключено";
+        LblSyncAccountInfo.Text = signedIn
+            ? $"Аккаунт: @{_syncConfig.Username} · версия v{_syncConfig.Cursor}"
+            : string.Empty;
+
+        if (!string.IsNullOrWhiteSpace(overrideStatus))
+        {
+            LblCloudSyncStatus.Text = overrideStatus;
+        }
+        else if (signedIn)
+        {
+            string timeText = DateTime.TryParse(
+                _syncConfig.LastSyncIso,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var dt)
+                ? dt.ToString("dd.MM HH:mm", CultureInfo.InvariantCulture)
+                : "не выполнена";
+            LblCloudSyncStatus.Text = $"Последняя синхронизация: {timeText} · веб: {_syncConfig.ServerUrl}/weekpulse";
+        }
+        else
+        {
+            LblCloudSyncStatus.Text = $"Веб-доступ с телефона: {_syncConfig.ServerUrl}/weekpulse";
+        }
+    }
+
+    private void SetSyncBusy(bool busy)
+    {
+        BtnSyncLogin.IsEnabled = !busy;
+        BtnSyncRegister.IsEnabled = !busy;
+        BtnSyncCloudNow.IsEnabled = !busy;
+        BtnSyncLogout.IsEnabled = !busy;
+    }
+
+    private async void BtnSyncLogin_Click(object sender, RoutedEventArgs e) => await RunAuthAsync(isRegister: false);
+
+    private async void BtnSyncRegister_Click(object sender, RoutedEventArgs e) => await RunAuthAsync(isRegister: true);
+
+    private async Task RunAuthAsync(bool isRegister)
+    {
+        if (_onAuthSync is null) return;
+        SetSyncBusy(true);
+        LblCloudSyncStatus.Text = isRegister ? "Регистрация и первичная синхронизация…" : "Вход и синхронизация…";
+        try
+        {
+            _syncConfig = await _onAuthSync(
+                TxtSyncServerUrl.Text,
+                TxtSyncUsername.Text,
+                TxtSyncPassword.Password,
+                isRegister);
+            TxtSyncPassword.Password = string.Empty;
+            RenderSyncState($"✓ Синхронизировано · v{_syncConfig.Cursor}");
+        }
+        catch (Exception ex)
+        {
+            LblCloudSyncStatus.Text = $"Ошибка: {ex.Message}";
+        }
+        finally
+        {
+            SetSyncBusy(false);
+        }
+    }
+
+    private async void BtnSyncCloudNow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_onSyncCloudNow is null) return;
+        SetSyncBusy(true);
+        LblCloudSyncStatus.Text = "Синхронизация…";
+        try
+        {
+            SyncResult res = await _onSyncCloudNow(TxtSyncServerUrl.Text);
+            _syncConfig.ServerUrl = SyncService.NormalizeServerUrl(TxtSyncServerUrl.Text);
+            _syncConfig.Cursor = res.NewCursor;
+            _syncConfig.LastSyncIso = res.SyncedAtIso;
+            RenderSyncState($"✓ Синхронизировано (v{res.NewCursor})");
+        }
+        catch (Exception ex)
+        {
+            LblCloudSyncStatus.Text = $"Ошибка: {ex.Message}";
+        }
+        finally
+        {
+            SetSyncBusy(false);
+        }
+    }
+
+    private async void BtnSyncLogout_Click(object sender, RoutedEventArgs e)
+    {
+        if (_onLogoutSync is null) return;
+        SetSyncBusy(true);
+        try
+        {
+            await _onLogoutSync();
+            _syncConfig.Token = string.Empty;
+            _syncConfig.Username = string.Empty;
+            _syncConfig.Cursor = 0;
+            _syncConfig.LastSyncIso = string.Empty;
+            RenderSyncState("Аккаунт отключён (локальные заметки сохранены)");
+        }
+        catch (Exception ex)
+        {
+            LblCloudSyncStatus.Text = $"Ошибка: {ex.Message}";
+        }
+        finally
+        {
+            SetSyncBusy(false);
+        }
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         if (!string.Equals(_prefs.TpuScheduleUrl, _syncedUrl ?? _initialTpuUrl, StringComparison.OrdinalIgnoreCase))
         {
             NeedsTpuSyncAfterSave = true;
+        }
+
+        if (_onSaveSyncUrl is not null && !string.IsNullOrWhiteSpace(TxtSyncServerUrl.Text))
+        {
+            try
+            {
+                _onSaveSyncUrl(SyncService.NormalizeServerUrl(TxtSyncServerUrl.Text));
+            }
+            catch
+            {
+                // Ignore malformed URL on passive save
+            }
         }
 
         _onLiveUpdate(ClonePrefs(_prefs));

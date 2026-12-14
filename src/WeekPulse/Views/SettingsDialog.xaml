@@ -163,6 +163,108 @@
                             <TextBlock x:Name="LblTpuSyncStatus" Text="" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="2,6,2,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
+
+                    <!-- Cloud Sync (Poco X3 Pro) -->
+                    <Border Background="{DynamicResource CardBgBrush}" CornerRadius="14" Padding="12" Margin="0,12,0,4">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock x:Name="LblSyncBadge"
+                                           DockPanel.Dock="Right"
+                                           Text="Не подключено"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Text="Синхронизация (Poco X3 Pro)"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center" />
+                            </DockPanel>
+
+                            <TextBlock Text="Адрес сервера" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4" />
+                            <TextBox x:Name="TxtSyncServerUrl"
+                                     Style="{StaticResource GlassInputBox}"
+                                     ToolTip="Например: http://192.168.31.217:8443" />
+
+                            <StackPanel x:Name="PanelSyncSignedOut" Margin="0,8,0,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Логин" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4" />
+                                        <TextBox x:Name="TxtSyncUsername" Style="{StaticResource GlassInputBox}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Пароль" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4" />
+                                        <Border Background="{DynamicResource ActiveCardBgBrush}"
+                                                BorderBrush="{DynamicResource BorderSoftBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="10"
+                                                Padding="8,5">
+                                            <PasswordBox x:Name="TxtSyncPassword"
+                                                         Background="Transparent"
+                                                         BorderThickness="0"
+                                                         FontSize="12.5"
+                                                         Foreground="{DynamicResource TextPrimaryBrush}"
+                                                         CaretBrush="{DynamicResource TextPrimaryBrush}" />
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="BtnSyncLogin"
+                                            Content="Войти"
+                                            Style="{StaticResource PurpleActionButton}"
+                                            Click="BtnSyncLogin_Click" />
+                                    <Button x:Name="BtnSyncRegister"
+                                            Grid.Column="2"
+                                            Content="Регистрация"
+                                            Style="{StaticResource FlatPillButton}"
+                                            Click="BtnSyncRegister_Click" />
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel x:Name="PanelSyncSignedIn" Visibility="Collapsed" Margin="0,8,0,0">
+                                <TextBlock x:Name="LblSyncAccountInfo"
+                                           Text=""
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           Margin="0,0,0,8" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="BtnSyncCloudNow"
+                                            Content="Синхронизировать сейчас"
+                                            Style="{StaticResource PurpleActionButton}"
+                                            Click="BtnSyncCloudNow_Click" />
+                                    <Button x:Name="BtnSyncLogout"
+                                            Grid.Column="2"
+                                            Content="Выйти"
+                                            Style="{StaticResource FlatPillButton}"
+                                            Foreground="#E11D48"
+                                            Click="BtnSyncLogout_Click" />
+                                </Grid>
+                            </StackPanel>
+
+                            <TextBlock x:Name="LblCloudSyncStatus"
+                                       Text="Веб-доступ с телефона: откройте /weekpulse в браузере"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       Margin="2,6,2,0"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 

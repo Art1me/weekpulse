@@ -6,7 +6,7 @@ using WeekPulse.Services;
 
 namespace WeekPulse.Data;
 
-public sealed class WeekPulseDb
+public sealed partial class WeekPulseDb
 {
     private readonly string _connectionString;
 
@@ -144,6 +144,7 @@ public sealed class WeekPulseDb
         EnsureColumnExists(conn, "app_prefs", "tpu_school_id", "INTEGER NULL");
         EnsureColumnExists(conn, "app_prefs", "tpu_school_name", "TEXT NOT NULL DEFAULT ''");
         EnsureColumnExists(conn, "app_prefs", "tpu_group_name", "TEXT NOT NULL DEFAULT ''");
+        InitializeSyncSchema(conn);
 
         // Ensure default preferences row exists and Sunday is always visible
         bool isFirstInit;
@@ -222,14 +223,16 @@ public sealed class WeekPulseDb
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO boards (title, group_kind, sticker, sort_order)
-                VALUES (@t, @g, @s, @o);
+                INSERT INTO boards (title, group_kind, sticker, sort_order, sync_id, updated_at, sync_dirty)
+                VALUES (@t, @g, @s, @o, @sid, @upd, 1);
                 SELECT last_insert_rowid();
                 """;
             cmd.Parameters.AddWithValue("@t", title);
             cmd.Parameters.AddWithValue("@g", groupKind);
             cmd.Parameters.AddWithValue("@s", sticker);
             cmd.Parameters.AddWithValue("@o", order);
+            cmd.Parameters.AddWithValue("@sid", NewSyncId());
+            cmd.Parameters.AddWithValue("@upd", NextUtcIso());
             return (long)(cmd.ExecuteScalar() ?? 0L);
         }
 
@@ -238,8 +241,8 @@ public sealed class WeekPulseDb
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO board_tasks (board_id, title, due_label, is_urgent, is_done, sort_order)
-                VALUES (@b, @t, @d, @u, @dn, @o);
+                INSERT INTO board_tasks (board_id, title, due_label, is_urgent, is_done, sort_order, sync_id, updated_at, sync_dirty)
+                VALUES (@b, @t, @d, @u, @dn, @o, @sid, @upd, 1);
                 """;
             cmd.Parameters.AddWithValue("@b", boardId);
             cmd.Parameters.AddWithValue("@t", title);
@@ -247,6 +250,8 @@ public sealed class WeekPulseDb
             cmd.Parameters.AddWithValue("@u", urgent ? 1 : 0);
             cmd.Parameters.AddWithValue("@dn", done ? 1 : 0);
             cmd.Parameters.AddWithValue("@o", order);
+            cmd.Parameters.AddWithValue("@sid", NewSyncId());
+            cmd.Parameters.AddWithValue("@upd", NextUtcIso());
             cmd.ExecuteNonQuery();
         }
 
@@ -355,7 +360,7 @@ public sealed class WeekPulseDb
 
         using (var cmd = conn.CreateCommand())
         {
-            cmd.CommandText = "SELECT id, title, group_kind, sticker, sort_order FROM boards ORDER BY sort_order, id;";
+            cmd.CommandText = "SELECT id, title, group_kind, sticker, sort_order, sync_id, updated_at FROM boards ORDER BY sort_order, id;";
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
@@ -366,6 +371,8 @@ public sealed class WeekPulseDb
                     GroupKind = r.GetString(2),
                     Sticker = r.GetString(3),
                     SortOrder = r.GetInt32(4),
+                    SyncId = r.GetString(5),
+                    UpdatedAt = r.GetString(6),
                 };
                 boards.Add(b);
                 byId[b.Id] = b;
@@ -375,7 +382,7 @@ public sealed class WeekPulseDb
         using (var tCmd = conn.CreateCommand())
         {
             tCmd.CommandText = """
-                SELECT id, board_id, title, due_label, is_urgent, is_done, sort_order
+                SELECT id, board_id, title, due_label, is_urgent, is_done, sort_order, sync_id, updated_at
                 FROM board_tasks
                 ORDER BY is_done ASC, is_urgent DESC, sort_order ASC, id ASC;
                 """;
@@ -391,6 +398,8 @@ public sealed class WeekPulseDb
                     IsUrgent = r.GetInt32(4) == 1,
                     IsDone = r.GetInt32(5) == 1,
                     SortOrder = r.GetInt32(6),
+                    SyncId = r.GetString(7),
+                    UpdatedAt = r.GetString(8),
                 };
                 if (byId.TryGetValue(task.BoardId, out var board))
                 {
@@ -404,24 +413,31 @@ public sealed class WeekPulseDb
 
     public Board CreateBoard(string title, string groupKind, string sticker)
     {
+        string sid = NewSyncId();
+        string upd = NextUtcIso();
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO boards (title, group_kind, sticker, sort_order)
-            VALUES (@t, @g, @s, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM boards));
+            INSERT INTO boards (title, group_kind, sticker, sort_order, sync_id, updated_at, sync_dirty)
+            VALUES (@t, @g, @s, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM boards), @sid, @upd, 1);
             SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("@t", title.Trim());
         cmd.Parameters.AddWithValue("@g", groupKind);
         cmd.Parameters.AddWithValue("@s", sticker);
+        cmd.Parameters.AddWithValue("@sid", sid);
+        cmd.Parameters.AddWithValue("@upd", upd);
         long id = (long)(cmd.ExecuteScalar() ?? 0L);
-        return new Board { Id = id, Title = title.Trim(), GroupKind = groupKind, Sticker = sticker };
+        NotifyLocalDataChanged();
+        return new Board { Id = id, SyncId = sid, UpdatedAt = upd, Title = title.Trim(), GroupKind = groupKind, Sticker = sticker };
     }
 
     public void DeleteBoard(long boardId)
     {
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
+        RecordTombstonesWhere(conn, tx, "board_tasks", "bt.board_id = @id", c => c.Parameters.AddWithValue("@id", boardId));
+        RecordTombstone(conn, tx, "boards", boardId);
         using (var delAtt = conn.CreateCommand())
         {
             delAtt.Transaction = tx;
@@ -437,26 +453,34 @@ public sealed class WeekPulseDb
             cmd.ExecuteNonQuery();
         }
         tx.Commit();
+        NotifyLocalDataChanged();
     }
 
     public BoardTask AddBoardTask(long boardId, string title, string dueLabel = "", bool isUrgent = false)
     {
+        string sid = NewSyncId();
+        string upd = NextUtcIso();
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO board_tasks (board_id, title, due_label, is_urgent, is_done, sort_order)
-            VALUES (@b, @t, @d, @u, 0, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM board_tasks WHERE board_id = @b));
+            INSERT INTO board_tasks (board_id, title, due_label, is_urgent, is_done, sort_order, sync_id, updated_at, sync_dirty)
+            VALUES (@b, @t, @d, @u, 0, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM board_tasks WHERE board_id = @b), @sid, @upd, 1);
             SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("@b", boardId);
         cmd.Parameters.AddWithValue("@t", title.Trim());
         cmd.Parameters.AddWithValue("@d", dueLabel.Trim());
         cmd.Parameters.AddWithValue("@u", isUrgent ? 1 : 0);
+        cmd.Parameters.AddWithValue("@sid", sid);
+        cmd.Parameters.AddWithValue("@upd", upd);
         long id = (long)(cmd.ExecuteScalar() ?? 0L);
+        NotifyLocalDataChanged();
         return new BoardTask
         {
             Id = id,
             BoardId = boardId,
+            SyncId = sid,
+            UpdatedAt = upd,
             Title = title.Trim(),
             DueLabel = dueLabel.Trim(),
             IsUrgent = isUrgent,
@@ -466,52 +490,81 @@ public sealed class WeekPulseDb
     public void SetBoardTaskDone(long taskId, bool done)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "board_tasks", taskId);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE board_tasks SET is_done = @d WHERE id = @id;";
+        cmd.CommandText = "UPDATE board_tasks SET is_done = @d, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
         cmd.Parameters.AddWithValue("@d", done ? 1 : 0);
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", taskId);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void SetBoardTaskUrgent(long taskId, bool urgent)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "board_tasks", taskId);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE board_tasks SET is_urgent = @u WHERE id = @id;";
+        cmd.CommandText = "UPDATE board_tasks SET is_urgent = @u, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
         cmd.Parameters.AddWithValue("@u", urgent ? 1 : 0);
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", taskId);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void RenameBoardTask(long taskId, string newTitle)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "board_tasks", taskId);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE board_tasks SET title = @t WHERE id = @id;";
+        cmd.CommandText = "UPDATE board_tasks SET title = @t, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
         cmd.Parameters.AddWithValue("@t", newTitle.Trim());
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", taskId);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void DeleteBoardTask(long taskId)
     {
         using var conn = OpenConnection();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            DELETE FROM task_attachments WHERE owner_kind = 'board_task' AND owner_id = @id;
-            DELETE FROM board_tasks WHERE id = @id;
-            """;
-        cmd.Parameters.AddWithValue("@id", taskId);
-        cmd.ExecuteNonQuery();
+        using var tx = conn.BeginTransaction();
+        string parentSid = string.Empty;
+        using (var pCmd = conn.CreateCommand())
+        {
+            pCmd.Transaction = tx;
+            pCmd.CommandText = "SELECT b.sync_id FROM board_tasks bt JOIN boards b ON b.id = bt.board_id WHERE bt.id = @id;";
+            pCmd.Parameters.AddWithValue("@id", taskId);
+            parentSid = pCmd.ExecuteScalar() as string ?? string.Empty;
+        }
+        RecordTombstone(conn, tx, "board_tasks", taskId, parentSid);
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                DELETE FROM task_attachments WHERE owner_kind = 'board_task' AND owner_id = @id;
+                DELETE FROM board_tasks WHERE id = @id;
+                """;
+            cmd.Parameters.AddWithValue("@id", taskId);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+        NotifyLocalDataChanged();
     }
 
     public BoardTask RestoreBoardTask(BoardTask task)
     {
+        string sid = string.IsNullOrWhiteSpace(task.SyncId) ? NewSyncId() : task.SyncId;
+        string upd = NextUtcIso(task.UpdatedAt);
         using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        ClearTombstone(conn, tx, "board_tasks", sid);
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
-            INSERT INTO board_tasks (board_id, title, due_label, is_urgent, is_done, sort_order)
-            VALUES (@b, @t, @d, @u, @dn, @so);
+            INSERT INTO board_tasks (board_id, title, due_label, is_urgent, is_done, sort_order, sync_id, updated_at, sync_dirty)
+            VALUES (@b, @t, @d, @u, @dn, @so, @sid, @upd, 1);
             SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("@b", task.BoardId);
@@ -520,7 +573,13 @@ public sealed class WeekPulseDb
         cmd.Parameters.AddWithValue("@u", task.IsUrgent ? 1 : 0);
         cmd.Parameters.AddWithValue("@dn", task.IsDone ? 1 : 0);
         cmd.Parameters.AddWithValue("@so", task.SortOrder);
+        cmd.Parameters.AddWithValue("@sid", sid);
+        cmd.Parameters.AddWithValue("@upd", upd);
         task.Id = (long)(cmd.ExecuteScalar() ?? 0L);
+        task.SyncId = sid;
+        task.UpdatedAt = upd;
+        tx.Commit();
+        NotifyLocalDataChanged();
         return task;
     }
 
@@ -529,7 +588,7 @@ public sealed class WeekPulseDb
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT id, week_start_iso, title, is_urgent, is_done, sort_order
+            SELECT id, week_start_iso, title, is_urgent, is_done, sort_order, sync_id, updated_at
             FROM week_focus
             WHERE week_start_iso = @w
             ORDER BY is_done ASC, is_urgent DESC, sort_order ASC, id DESC;
@@ -547,6 +606,8 @@ public sealed class WeekPulseDb
                 IsUrgent = r.GetInt32(3) == 1,
                 IsDone = r.GetInt32(4) == 1,
                 SortOrder = r.GetInt32(5),
+                SyncId = r.GetString(6),
+                UpdatedAt = r.GetString(7),
             });
         }
         return list;
@@ -554,69 +615,95 @@ public sealed class WeekPulseDb
 
     public WeekFocusItem AddWeekFocus(string weekStartIso, string title, bool isUrgent = false)
     {
+        string sid = NewSyncId();
+        string upd = NextUtcIso();
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO week_focus (week_start_iso, title, is_urgent, is_done, sort_order)
-            VALUES (@w, @t, @u, 0, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM week_focus WHERE week_start_iso = @w));
+            INSERT INTO week_focus (week_start_iso, title, is_urgent, is_done, sort_order, sync_id, updated_at, sync_dirty)
+            VALUES (@w, @t, @u, 0, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM week_focus WHERE week_start_iso = @w), @sid, @upd, 1);
             SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("@w", weekStartIso);
         cmd.Parameters.AddWithValue("@t", title.Trim());
         cmd.Parameters.AddWithValue("@u", isUrgent ? 1 : 0);
+        cmd.Parameters.AddWithValue("@sid", sid);
+        cmd.Parameters.AddWithValue("@upd", upd);
         long id = (long)(cmd.ExecuteScalar() ?? 0L);
-        return new WeekFocusItem { Id = id, WeekStartIso = weekStartIso, Title = title.Trim(), IsUrgent = isUrgent };
+        NotifyLocalDataChanged();
+        return new WeekFocusItem { Id = id, SyncId = sid, UpdatedAt = upd, WeekStartIso = weekStartIso, Title = title.Trim(), IsUrgent = isUrgent };
     }
 
     public void SetWeekFocusDone(long id, bool done)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "week_focus", id);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE week_focus SET is_done = @d WHERE id = @id;";
+        cmd.CommandText = "UPDATE week_focus SET is_done = @d, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
         cmd.Parameters.AddWithValue("@d", done ? 1 : 0);
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", id);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void SetWeekFocusUrgent(long id, bool urgent)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "week_focus", id);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE week_focus SET is_urgent = @u WHERE id = @id;";
+        cmd.CommandText = "UPDATE week_focus SET is_urgent = @u, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
         cmd.Parameters.AddWithValue("@u", urgent ? 1 : 0);
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", id);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void RenameWeekFocus(long id, string newTitle)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "week_focus", id);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE week_focus SET title = @t WHERE id = @id;";
+        cmd.CommandText = "UPDATE week_focus SET title = @t, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
         cmd.Parameters.AddWithValue("@t", newTitle.Trim());
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", id);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void DeleteWeekFocus(long id)
     {
         using var conn = OpenConnection();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            DELETE FROM task_attachments WHERE owner_kind = 'week_focus' AND owner_id = @id;
-            DELETE FROM week_focus WHERE id = @id;
-            """;
-        cmd.Parameters.AddWithValue("@id", id);
-        cmd.ExecuteNonQuery();
+        using var tx = conn.BeginTransaction();
+        RecordTombstone(conn, tx, "week_focus", id);
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                DELETE FROM task_attachments WHERE owner_kind = 'week_focus' AND owner_id = @id;
+                DELETE FROM week_focus WHERE id = @id;
+                """;
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+        NotifyLocalDataChanged();
     }
 
     public WeekFocusItem RestoreWeekFocus(WeekFocusItem item)
     {
+        string sid = string.IsNullOrWhiteSpace(item.SyncId) ? NewSyncId() : item.SyncId;
+        string upd = NextUtcIso(item.UpdatedAt);
         using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        ClearTombstone(conn, tx, "week_focus", sid);
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
-            INSERT INTO week_focus (week_start_iso, title, is_urgent, is_done, sort_order)
-            VALUES (@w, @t, @u, @dn, @so);
+            INSERT INTO week_focus (week_start_iso, title, is_urgent, is_done, sort_order, sync_id, updated_at, sync_dirty)
+            VALUES (@w, @t, @u, @dn, @so, @sid, @upd, 1);
             SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("@w", item.WeekStartIso);
@@ -624,7 +711,13 @@ public sealed class WeekPulseDb
         cmd.Parameters.AddWithValue("@u", item.IsUrgent ? 1 : 0);
         cmd.Parameters.AddWithValue("@dn", item.IsDone ? 1 : 0);
         cmd.Parameters.AddWithValue("@so", item.SortOrder);
+        cmd.Parameters.AddWithValue("@sid", sid);
+        cmd.Parameters.AddWithValue("@upd", upd);
         item.Id = (long)(cmd.ExecuteScalar() ?? 0L);
+        item.SyncId = sid;
+        item.UpdatedAt = upd;
+        tx.Commit();
+        NotifyLocalDataChanged();
         return item;
     }
 
@@ -635,7 +728,8 @@ public sealed class WeekPulseDb
         cmd.CommandText = """
             SELECT id, day_of_week, slot_index, title, room, sticker, parity_rule,
                    shift_anchor_iso, shift_work_days, shift_off_days, is_enabled,
-                   exact_date_iso, source, teacher, time_label, start_minutes, end_minutes
+                   exact_date_iso, source, teacher, time_label, start_minutes, end_minutes,
+                   sync_id, updated_at
             FROM class_schedule
             ORDER BY day_of_week, slot_index, COALESCE(start_minutes, slot_index * 120), id;
             """;
@@ -662,6 +756,8 @@ public sealed class WeekPulseDb
                 TimeLabel = r.IsDBNull(14) ? "" : r.GetString(14),
                 StartMinutes = r.IsDBNull(15) ? null : r.GetInt32(15),
                 EndMinutes = r.IsDBNull(16) ? null : r.GetInt32(16),
+                SyncId = r.GetString(17),
+                UpdatedAt = r.GetString(18),
             });
         }
         return list;
@@ -669,14 +765,17 @@ public sealed class WeekPulseDb
 
     public ClassScheduleItem AddClassItem(ClassScheduleItem item)
     {
+        string sid = string.IsNullOrWhiteSpace(item.SyncId) ? NewSyncId() : item.SyncId;
+        string upd = NextUtcIso();
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO class_schedule (
                 day_of_week, slot_index, title, room, sticker, parity_rule,
                 shift_anchor_iso, shift_work_days, shift_off_days, is_enabled,
-                exact_date_iso, source, teacher, time_label, start_minutes, end_minutes
-            ) VALUES (@d, @s, @t, @r, @st, @p, @sa, @sw, @so, @en, @ed, @src, @tch, @tl, @sm, @em);
+                exact_date_iso, source, teacher, time_label, start_minutes, end_minutes,
+                sync_id, updated_at, sync_dirty
+            ) VALUES (@d, @s, @t, @r, @st, @p, @sa, @sw, @so, @en, @ed, @src, @tch, @tl, @sm, @em, @sid, @upd, 1);
             SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("@d", item.DayOfWeek);
@@ -695,13 +794,19 @@ public sealed class WeekPulseDb
         cmd.Parameters.AddWithValue("@tl", item.TimeLabel);
         cmd.Parameters.AddWithValue("@sm", item.StartMinutes.HasValue ? item.StartMinutes.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("@em", item.EndMinutes.HasValue ? item.EndMinutes.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("@sid", sid);
+        cmd.Parameters.AddWithValue("@upd", upd);
         item.Id = (long)(cmd.ExecuteScalar() ?? 0L);
+        item.SyncId = sid;
+        item.UpdatedAt = upd;
+        NotifyLocalDataChanged();
         return item;
     }
 
     public void UpdateClassItem(ClassScheduleItem item)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "class_schedule", item.Id);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             UPDATE class_schedule
@@ -718,7 +823,9 @@ public sealed class WeekPulseDb
                 teacher = @tch,
                 time_label = @tl,
                 start_minutes = @sm,
-                end_minutes = @em
+                end_minutes = @em,
+                updated_at = @upd,
+                sync_dirty = 1
             WHERE id = @id;
             """;
         cmd.Parameters.AddWithValue("@d", Math.Clamp(item.DayOfWeek, 0, 6));
@@ -735,8 +842,10 @@ public sealed class WeekPulseDb
         cmd.Parameters.AddWithValue("@tl", item.TimeLabel.Trim());
         cmd.Parameters.AddWithValue("@sm", item.StartMinutes.HasValue ? item.StartMinutes.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("@em", item.EndMinutes.HasValue ? item.EndMinutes.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", item.Id);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void MoveClassItem(
@@ -749,6 +858,7 @@ public sealed class WeekPulseDb
         string newTimeLabel)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "class_schedule", id);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             UPDATE class_schedule
@@ -757,7 +867,9 @@ public sealed class WeekPulseDb
                 exact_date_iso = @ed,
                 start_minutes = @sm,
                 end_minutes = @em,
-                time_label = @tl
+                time_label = @tl,
+                updated_at = @upd,
+                sync_dirty = 1
             WHERE id = @id;
             """;
         cmd.Parameters.AddWithValue("@d", Math.Clamp(newDayOfWeek, 0, 6));
@@ -766,8 +878,10 @@ public sealed class WeekPulseDb
         cmd.Parameters.AddWithValue("@sm", newStartMinutes.HasValue ? newStartMinutes.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("@em", newEndMinutes.HasValue ? newEndMinutes.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("@tl", newTimeLabel.Trim());
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", id);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void ReplaceTpuClasses(
@@ -788,11 +902,26 @@ public sealed class WeekPulseDb
         using var conn = OpenConnection();
         using var tx = conn.BeginTransaction();
 
+        RecordTombstonesWhere(conn, tx, "class_schedule", "source = 'seed'");
         using (var delSeed = conn.CreateCommand())
         {
             delSeed.Transaction = tx;
             delSeed.CommandText = "DELETE FROM class_schedule WHERE source = 'seed';";
             delSeed.ExecuteNonQuery();
+        }
+
+        if (!replaceAllTpu && !string.IsNullOrWhiteSpace(minDateIso))
+        {
+            RecordTombstonesWhere(
+                conn,
+                tx,
+                "class_schedule",
+                "source = 'tpu' AND (exact_date_iso IS NULL OR exact_date_iso >= @minDate)",
+                c => c.Parameters.AddWithValue("@minDate", minDateIso));
+        }
+        else
+        {
+            RecordTombstonesWhere(conn, tx, "class_schedule", "source = 'tpu'");
         }
 
         using (var delTpu = conn.CreateCommand())
@@ -824,6 +953,12 @@ public sealed class WeekPulseDb
             ];
             foreach (string oldTitle in oldStarterTitles)
             {
+                RecordTombstonesWhere(
+                    conn,
+                    tx,
+                    "class_schedule",
+                    "source = 'manual' AND exact_date_iso IS NULL AND title = @t",
+                    c => c.Parameters.AddWithValue("@t", oldTitle));
                 using var delOld = conn.CreateCommand();
                 delOld.Transaction = tx;
                 delOld.CommandText = "DELETE FROM class_schedule WHERE source = 'manual' AND exact_date_iso IS NULL AND title = @t;";
@@ -834,14 +969,17 @@ public sealed class WeekPulseDb
 
         foreach (var item in itemList)
         {
+            string sid = NewSyncId();
+            string upd = NextUtcIso();
             using var ins = conn.CreateCommand();
             ins.Transaction = tx;
             ins.CommandText = """
                 INSERT INTO class_schedule (
                     day_of_week, slot_index, title, room, sticker, parity_rule,
                     shift_anchor_iso, shift_work_days, shift_off_days, is_enabled,
-                    exact_date_iso, source, teacher, time_label, start_minutes, end_minutes
-                ) VALUES (@d, @s, @t, @r, @st, @p, NULL, 2, 2, 1, @ed, 'tpu', @tch, @tl, @sm, @em);
+                    exact_date_iso, source, teacher, time_label, start_minutes, end_minutes,
+                    sync_id, updated_at, sync_dirty
+                ) VALUES (@d, @s, @t, @r, @st, @p, NULL, 2, 2, 1, @ed, 'tpu', @tch, @tl, @sm, @em, @sid, @upd, 1);
                 """;
             ins.Parameters.AddWithValue("@d", item.DayOfWeek);
             ins.Parameters.AddWithValue("@s", item.SlotIndex);
@@ -854,6 +992,8 @@ public sealed class WeekPulseDb
             ins.Parameters.AddWithValue("@tl", item.TimeLabel);
             ins.Parameters.AddWithValue("@sm", item.StartMinutes.HasValue ? item.StartMinutes.Value : DBNull.Value);
             ins.Parameters.AddWithValue("@em", item.EndMinutes.HasValue ? item.EndMinutes.Value : DBNull.Value);
+            ins.Parameters.AddWithValue("@sid", sid);
+            ins.Parameters.AddWithValue("@upd", upd);
             ins.ExecuteNonQuery();
         }
 
@@ -881,28 +1021,39 @@ public sealed class WeekPulseDb
         }
 
         tx.Commit();
+        NotifyLocalDataChanged();
     }
 
     public void SetClassEnabled(long id, bool enabled)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "class_schedule", id);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE class_schedule SET is_enabled = @en WHERE id = @id;";
+        cmd.CommandText = "UPDATE class_schedule SET is_enabled = @en, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
         cmd.Parameters.AddWithValue("@en", enabled ? 1 : 0);
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", id);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void DeleteClassItem(long id)
     {
         using var conn = OpenConnection();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            DELETE FROM task_attachments WHERE owner_kind = 'class_item' AND owner_id = @id;
-            DELETE FROM class_schedule WHERE id = @id;
-            """;
-        cmd.Parameters.AddWithValue("@id", id);
-        cmd.ExecuteNonQuery();
+        using var tx = conn.BeginTransaction();
+        RecordTombstone(conn, tx, "class_schedule", id);
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                DELETE FROM task_attachments WHERE owner_kind = 'class_item' AND owner_id = @id;
+                DELETE FROM class_schedule WHERE id = @id;
+                """;
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+        NotifyLocalDataChanged();
     }
 
     public List<SlotTask> GetSlotTasksForWeek(DateOnly weekStart) =>
@@ -916,7 +1067,7 @@ public sealed class WeekPulseDb
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT id, date_iso, slot_index, title, sticker, is_urgent, is_done, start_minutes, end_minutes
+            SELECT id, date_iso, slot_index, title, sticker, is_urgent, is_done, start_minutes, end_minutes, sync_id, updated_at
             FROM slot_tasks
             WHERE date_iso >= @s AND date_iso <= @e
             ORDER BY date_iso, slot_index, COALESCE(start_minutes, slot_index * 120), id;
@@ -939,6 +1090,8 @@ public sealed class WeekPulseDb
                 IsDone = r.GetInt32(6) == 1,
                 StartMinutes = r.IsDBNull(7) ? null : r.GetInt32(7),
                 EndMinutes = r.IsDBNull(8) ? null : r.GetInt32(8),
+                SyncId = r.GetString(9),
+                UpdatedAt = r.GetString(10),
             });
         }
         return list;
@@ -954,11 +1107,13 @@ public sealed class WeekPulseDb
         int? endMinutes = null)
     {
         int clampedSlot = Math.Clamp(slotIndex, 0, 6);
+        string sid = NewSyncId();
+        string upd = NextUtcIso();
         using var conn = OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO slot_tasks (date_iso, slot_index, title, sticker, is_urgent, is_done, start_minutes, end_minutes)
-            VALUES (@d, @s, @t, @st, @u, 0, @sm, @em);
+            INSERT INTO slot_tasks (date_iso, slot_index, title, sticker, is_urgent, is_done, start_minutes, end_minutes, sync_id, updated_at, sync_dirty)
+            VALUES (@d, @s, @t, @st, @u, 0, @sm, @em, @sid, @upd, 1);
             SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("@d", dateIso);
@@ -968,10 +1123,15 @@ public sealed class WeekPulseDb
         cmd.Parameters.AddWithValue("@u", isUrgent ? 1 : 0);
         cmd.Parameters.AddWithValue("@sm", startMinutes.HasValue ? startMinutes.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("@em", endMinutes.HasValue ? endMinutes.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("@sid", sid);
+        cmd.Parameters.AddWithValue("@upd", upd);
         long id = (long)(cmd.ExecuteScalar() ?? 0L);
+        NotifyLocalDataChanged();
         return new SlotTask
         {
             Id = id,
+            SyncId = sid,
+            UpdatedAt = upd,
             DateIso = dateIso,
             SlotIndex = clampedSlot,
             Title = title.Trim(),
@@ -985,21 +1145,27 @@ public sealed class WeekPulseDb
     public void SetSlotTaskDone(long id, bool done)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "slot_tasks", id);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE slot_tasks SET is_done = @d WHERE id = @id;";
+        cmd.CommandText = "UPDATE slot_tasks SET is_done = @d, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
         cmd.Parameters.AddWithValue("@d", done ? 1 : 0);
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", id);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void SetSlotTaskUrgent(long id, bool urgent)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "slot_tasks", id);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE slot_tasks SET is_urgent = @u WHERE id = @id;";
+        cmd.CommandText = "UPDATE slot_tasks SET is_urgent = @u, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
         cmd.Parameters.AddWithValue("@u", urgent ? 1 : 0);
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", id);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void MoveSlotTask(
@@ -1010,26 +1176,30 @@ public sealed class WeekPulseDb
         int? newEndMinutes = null)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "slot_tasks", id);
         using var cmd = conn.CreateCommand();
         if (newStartMinutes.HasValue && newEndMinutes.HasValue)
         {
-            cmd.CommandText = "UPDATE slot_tasks SET date_iso = @d, slot_index = @s, start_minutes = @sm, end_minutes = @em WHERE id = @id;";
+            cmd.CommandText = "UPDATE slot_tasks SET date_iso = @d, slot_index = @s, start_minutes = @sm, end_minutes = @em, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
             cmd.Parameters.AddWithValue("@sm", newStartMinutes.Value);
             cmd.Parameters.AddWithValue("@em", newEndMinutes.Value);
         }
         else
         {
-            cmd.CommandText = "UPDATE slot_tasks SET date_iso = @d, slot_index = @s WHERE id = @id;";
+            cmd.CommandText = "UPDATE slot_tasks SET date_iso = @d, slot_index = @s, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
         }
         cmd.Parameters.AddWithValue("@d", newDateIso);
         cmd.Parameters.AddWithValue("@s", Math.Clamp(newSlotIndex, 0, 6));
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", id);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void UpdateSlotTask(SlotTask task)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "slot_tasks", task.Id);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             UPDATE slot_tasks
@@ -1040,7 +1210,9 @@ public sealed class WeekPulseDb
                 is_urgent = @u,
                 is_done = @dn,
                 start_minutes = @sm,
-                end_minutes = @em
+                end_minutes = @em,
+                updated_at = @upd,
+                sync_dirty = 1
             WHERE id = @id;
             """;
         cmd.Parameters.AddWithValue("@d", task.DateIso);
@@ -1051,39 +1223,56 @@ public sealed class WeekPulseDb
         cmd.Parameters.AddWithValue("@dn", task.IsDone ? 1 : 0);
         cmd.Parameters.AddWithValue("@sm", task.StartMinutes.HasValue ? task.StartMinutes.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("@em", task.EndMinutes.HasValue ? task.EndMinutes.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", task.Id);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void RenameSlotTask(long id, string newTitle)
     {
         using var conn = OpenConnection();
+        string upd = GetNextRowTimestamp(conn, "slot_tasks", id);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE slot_tasks SET title = @t WHERE id = @id;";
+        cmd.CommandText = "UPDATE slot_tasks SET title = @t, updated_at = @upd, sync_dirty = 1 WHERE id = @id;";
         cmd.Parameters.AddWithValue("@t", newTitle.Trim());
+        cmd.Parameters.AddWithValue("@upd", upd);
         cmd.Parameters.AddWithValue("@id", id);
         cmd.ExecuteNonQuery();
+        NotifyLocalDataChanged();
     }
 
     public void DeleteSlotTask(long id)
     {
         using var conn = OpenConnection();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            DELETE FROM task_attachments WHERE owner_kind = 'slot_task' AND owner_id = @id;
-            DELETE FROM slot_tasks WHERE id = @id;
-            """;
-        cmd.Parameters.AddWithValue("@id", id);
-        cmd.ExecuteNonQuery();
+        using var tx = conn.BeginTransaction();
+        RecordTombstone(conn, tx, "slot_tasks", id);
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                DELETE FROM task_attachments WHERE owner_kind = 'slot_task' AND owner_id = @id;
+                DELETE FROM slot_tasks WHERE id = @id;
+                """;
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+        NotifyLocalDataChanged();
     }
 
     public SlotTask RestoreSlotTask(SlotTask task)
     {
+        string sid = string.IsNullOrWhiteSpace(task.SyncId) ? NewSyncId() : task.SyncId;
+        string upd = NextUtcIso(task.UpdatedAt);
         using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        ClearTombstone(conn, tx, "slot_tasks", sid);
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
-            INSERT INTO slot_tasks (date_iso, slot_index, title, sticker, is_urgent, is_done, start_minutes, end_minutes)
-            VALUES (@d, @s, @t, @st, @u, @dn, @sm, @em);
+            INSERT INTO slot_tasks (date_iso, slot_index, title, sticker, is_urgent, is_done, start_minutes, end_minutes, sync_id, updated_at, sync_dirty)
+            VALUES (@d, @s, @t, @st, @u, @dn, @sm, @em, @sid, @upd, 1);
             SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("@d", task.DateIso);
@@ -1094,7 +1283,13 @@ public sealed class WeekPulseDb
         cmd.Parameters.AddWithValue("@dn", task.IsDone ? 1 : 0);
         cmd.Parameters.AddWithValue("@sm", task.StartMinutes.HasValue ? task.StartMinutes.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("@em", task.EndMinutes.HasValue ? task.EndMinutes.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("@sid", sid);
+        cmd.Parameters.AddWithValue("@upd", upd);
         task.Id = (long)(cmd.ExecuteScalar() ?? 0L);
+        task.SyncId = sid;
+        task.UpdatedAt = upd;
+        tx.Commit();
+        NotifyLocalDataChanged();
         return task;
     }
 
@@ -1242,7 +1437,13 @@ public sealed class WeekPulseDb
     public void ClearAllUserData()
     {
         using var conn = OpenConnection();
+        using var tx = conn.BeginTransaction();
+        foreach (string table in new[] { "board_tasks", "boards", "week_focus", "class_schedule", "slot_tasks" })
+        {
+            RecordTombstonesWhere(conn, tx, table, "1 = 1");
+        }
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
             DELETE FROM task_attachments;
             DELETE FROM board_tasks;
@@ -1252,5 +1453,7 @@ public sealed class WeekPulseDb
             DELETE FROM slot_tasks;
             """;
         cmd.ExecuteNonQuery();
+        tx.Commit();
+        NotifyLocalDataChanged();
     }
 }

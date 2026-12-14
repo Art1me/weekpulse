@@ -35,6 +35,8 @@ public static class ScheduleDefaults
 public sealed class Board
 {
     public long Id { get; set; }
+    public string SyncId { get; set; } = string.Empty;
+    public string UpdatedAt { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string GroupKind { get; set; } = "study"; // study | work | life
     public string Sticker { get; set; } = "mint";
@@ -46,6 +48,8 @@ public sealed class BoardTask
 {
     public long Id { get; set; }
     public long BoardId { get; set; }
+    public string SyncId { get; set; } = string.Empty;
+    public string UpdatedAt { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string DueLabel { get; set; } = string.Empty;
     public bool IsUrgent { get; set; }
@@ -56,6 +60,8 @@ public sealed class BoardTask
 public sealed class WeekFocusItem
 {
     public long Id { get; set; }
+    public string SyncId { get; set; } = string.Empty;
+    public string UpdatedAt { get; set; } = string.Empty;
     public string WeekStartIso { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public bool IsUrgent { get; set; }
@@ -66,6 +72,8 @@ public sealed class WeekFocusItem
 public sealed class ClassScheduleItem
 {
     public long Id { get; set; }
+    public string SyncId { get; set; } = string.Empty;
+    public string UpdatedAt { get; set; } = string.Empty;
     public int DayOfWeek { get; set; } // 0=Mon .. 6=Sun
     public int SlotIndex { get; set; } // 0..6
     public string Title { get; set; } = string.Empty;
@@ -87,6 +95,8 @@ public sealed class ClassScheduleItem
 public sealed class SlotTask
 {
     public long Id { get; set; }
+    public string SyncId { get; set; } = string.Empty;
+    public string UpdatedAt { get; set; } = string.Empty;
     public string DateIso { get; set; } = string.Empty;
     public int SlotIndex { get; set; }
     public string Title { get; set; } = string.Empty;
